@@ -22,7 +22,7 @@ export function CardHead({ eyebrow, title, aside }: { eyebrow?: string; title: R
     <header className="flex items-end justify-between gap-4 px-5 pt-4 pb-3 border-b border-line">
       <div>
         {eyebrow && <p className="eyebrow mb-0.5">{eyebrow}</p>}
-        <h3 className="serif text-[19px] leading-tight font-medium tracking-tight">{title}</h3>
+        <h2 className="serif text-[19px] leading-tight font-medium tracking-tight">{title}</h2>
       </div>
       {aside && <div className="text-xs text-muted shrink-0">{aside}</div>}
     </header>

@@ -4,29 +4,32 @@ import { Card, CardHead, Badge, Button, Select, Field, inputCls, Pulse, Meter } 
 import { TRUKS, tpsById, POIN_RATE, BATAS_HARIAN, TOTAL_TPS } from '../lib/data'
 import { nf, fmtTime } from '../lib/format'
 
-export default function Lapangan() {
+export function Petugas() {
+  return (
+    <div className="max-w-5xl">
+      <div className="grid gap-6 lg:grid-cols-[360px_1fr] items-start">
+        <Phone />
+        <Card className="p-5 page-in">
+          <h2 className="serif text-[22px] font-semibold">Cara petugas memakainya</h2>
+          <ol className="mt-3 space-y-3 text-[14px] list-decimal pl-5 marker:text-brand marker:font-semibold">
+            <li>Pilih truk, lalu pindai QR di TPS. Notifikasi prioritas muncul untuk TPS yang sudah penuh.</li>
+            <li>Pilih tujuan (TPA, TPS3R, atau PDU), tambahkan foto bila perlu, lalu simpan.</li>
+            <li>Tanpa sinyal, rit disimpan di ponsel dan dikirim saat tersambung. Aktifkan mode offline di aplikasi untuk mencobanya.</li>
+          </ol>
+          <p className="text-sm text-muted mt-4">Rit yang tersimpan menautkan truk ke TPS asal, sehingga tonase di jembatan timbang bisa ditelusuri di halaman Rit & Timbangan.</p>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+export function Warga() {
   const s = useStore()
-  const r = ROLES[s.role]
-  const showPhone = s.role === 'admin' || s.role === 'petugas'
-  const showPortal = s.role !== 'petugas'
   const showKader = s.role === 'admin' || s.role === 'kader'
   return (
-    <div className="space-y-5">
-      <div className="rise">
-        <p className="eyebrow">Simulasi aplikasi lapangan dan portal warga · peran {r.short}</p>
-        <h2 className="serif text-[30px] leading-tight font-medium tracking-tight max-w-3xl">
-          {showPhone ? 'Satu scan QR di TPS menutup celah antara armada dan jembatan timbang.' : 'Warga melihat saldo poin tanpa pernah menyerahkan NIK.'}
-        </h2>
-      </div>
-      <div className={`grid gap-6 ${showPhone && showPortal ? 'xl:grid-cols-[360px_1fr]' : 'grid-cols-1 max-w-4xl'}`}>
-        {showPhone && <Phone />}
-        {showPortal && (
-          <div className="space-y-4 min-w-0">
-            {showKader && <KaderForm />}
-            <Portal />
-          </div>
-        )}
-      </div>
+    <div className="space-y-4 max-w-4xl">
+      {showKader && <KaderForm />}
+      <Portal />
     </div>
   )
 }
@@ -54,9 +57,8 @@ function Phone() {
   }
 
   return (
-    <div className="rise mx-auto xl:mx-0">
-      <p className="eyebrow mb-2">Aplikasi petugas angkut (PWA)</p>
-      <div className="w-[340px] rounded-[34px] border-[10px] border-ink bg-surface overflow-hidden shadow-[0_1px_0_rgba(0,0,0,.04)]" aria-label="Simulator ponsel petugas">
+    <div className="page-in mx-auto xl:mx-0">
+      <div className="w-[340px] rounded-[34px] border-[10px] border-ink bg-surface overflow-hidden shadow-[0_1px_0_rgba(0,0,0,.04)]" aria-label="Tampilan aplikasi di ponsel petugas">
         <div className="flex items-center justify-between px-5 pt-3 pb-2 text-[11px] bg-wash border-b border-line">
           <span className="num font-medium">{fmtTime(s.simNow)}</span>
           <span className="inline-flex items-center gap-1.5"><Pulse tone={s.offline ? 'warn' : 'ok'} active={!s.offline} />{s.offline ? 'Mode offline' : 'Terhubung'}</span>

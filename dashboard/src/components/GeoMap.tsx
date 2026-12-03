@@ -1,34 +1,53 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
-import type { Map as MLMap, Marker, GeoJSONSource } from 'maplibre-gl'
+import type { Map as MLMap, Marker, GeoJSONSource, Popup } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { KEC_GEOJSON, KOTA_GEOJSON, type LngLat } from '../lib/geo'
-import { GATEWAYS, KAPASITAS_TPA, STALE_MIN, TPA_POS, deviceAlerts, type Device, type Kec } from '../lib/data'
+import { GATEWAYS, KAPASITAS_TPA, TPA_POS, deviceAlerts, tpsById, type Device, type Kec, type Thresholds } from '../lib/data'
 import { nf } from '../lib/format'
+import { cn } from './ui'
 import { METRIC_META, type Metric, type KecStat } from '../lib/mapmeta'
+import { LANDFILL, ROUTES, WEIGH } from '../lib/routes'
+import { CLOCK_END, CLOCK_START, buildTrips, fmtClock, positionOf, tonnageAt, dispatchPos, baseOf, type RowLike, type Trip, type Pos } from '../lib/fleet'
+import type { MapCmd, Task } from '../lib/store'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 
 maplibregl.setWorkerUrl(workerUrl)
 
 /* Warna literal untuk MapLibre (tidak membaca CSS variable). Sama dengan token di index.css. */
-const C = { leaf: '#6fd49a', mid: '#2fae6e', deep: '#0f6b3f', ink: '#12261b', ok: '#178a52', warn: '#b7791f', alert: '#c2410c', crit: '#9f1d1d', mute: '#9db8a6' }
+const C = { leaf: '#6fd49a', mid: '#2fae6e', deep: '#0f6b3f', ink: '#12261b', ok: '#178a52', warn: '#b7791f', alert: '#c2410c', crit: '#9f1d1d', mute: '#9db8a6', pale: '#a9d9bd' }
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
 const DEM_TILES = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png']
+const SIM_MIN_PER_SEC = 3 // 1x: 3 menit simulasi per detik nyata (sehari penuh sekitar 3,7 menit)
+const PILE_M_PER_TON = 0.12 // tinggi timbunan terskala, bukan volume
 
+export type Scene = 'operasi' | 'beban' | 'tpa'
+export interface Layers { sensor: boolean; armada: boolean; rute: boolean; gateway: boolean }
+export const DEFAULT_LAYERS: Layers = { sensor: true, armada: true, rute: true, gateway: false }
 type FC = { type: 'FeatureCollection'; features: never[] }
+
 interface Props {
-  mode: 'ringkasan' | 'telemetri'
-  kec: Kec | 'Semua'
   height?: number
-  stats?: KecStat[]
-  metric?: Metric
-  tpa?: number
-  devices?: Device[]
-  selected?: string | null
-  onSelect?: (id: string | null) => void
-  now?: number
-  coverage?: boolean
+  kec: Kec | 'Semua'
+  onKec?: (k: Kec | 'Semua') => void
+  stats: KecStat[]
+  tpa: number
+  devices: Device[]
+  selected: string | null
+  onSelect: (id: string | null) => void
+  now: number
+  thr: Thresholds
+  tasks: Task[]
+  scene: Scene
+  onScene: (s: Scene) => void
+  layers: Layers
+  onLayers: (l: Layers) => void
+  rows: RowLike[]
+  command: MapCmd | null
+  onCommandDone: () => void
 }
+
+const reducedMotion = () => typeof window !== 'undefined' && (window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'off')
 
 function circle([lng, lat]: LngLat, r: number, n = 20): [number, number][] {
   const out: [number, number][] = []
@@ -38,7 +57,6 @@ function circle([lng, lat]: LngLat, r: number, n = 20): [number, number][] {
 }
 const poly = (ring: [number, number][], props: Record<string, unknown>) => ({ type: 'Feature' as const, properties: props, geometry: { type: 'Polygon' as const, coordinates: [ring] } })
 const fc = (features: unknown[]) => ({ type: 'FeatureCollection' as const, features }) as unknown as FC
-
 function bboxOf(f: { geometry: { type: string; coordinates: unknown } }) {
   const pts: number[][] = []
   const walk = (a: unknown): void => { if (Array.isArray(a) && typeof a[0] === 'number') pts.push(a as number[]); else (a as unknown[]).forEach(walk) }
@@ -47,9 +65,10 @@ function bboxOf(f: { geometry: { type: string; coordinates: unknown } }) {
   return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]] as [LngLat, LngLat]
 }
 const KOTA_BOUNDS = bboxOf(KOTA_GEOJSON)
-type CamOpts = { map: MLMap; bb: [LngLat, LngLat]; ringkasan: boolean; flat: boolean; ms: number }
+
+type CamOpts = { map: MLMap; bb: [LngLat, LngLat]; ringkasan: boolean; flat: boolean; ms: number; pitch?: number; bearing?: number }
 /** Hitung pusat dan zoom agar kotak bb memenuhi sekitar 80% area tampak, memperhitungkan miring 3D dan panel kiri. */
-function fitView({ map, bb, ringkasan, flat, ms }: CamOpts) {
+function fitView({ map, bb, ringkasan, flat, ms, pitch = 58, bearing = -22 }: CamOpts) {
   const el = map.getContainer(), w = el.clientWidth, h = el.clientHeight
   const padL = ringkasan && w >= 1024 ? 310 : 0
   const availW = Math.max(200, w - padL - 48), availH = Math.max(200, h - 48)
@@ -57,26 +76,78 @@ function fitView({ map, bb, ringkasan, flat, ms }: CamOpts) {
   const wM = (bb[1][0] - bb[0][0]) * 111320 * Math.cos((lat * Math.PI) / 180), hM = (bb[1][1] - bb[0][1]) * 110574
   const mpp = Math.max(wM / (0.8 * availW), (hM * (flat ? 1 : 0.62)) / (0.8 * availH)) * 2.1
   const zoom = Math.min(14.5, Math.max(9, Math.log2((156543 * Math.cos((lat * Math.PI) / 180)) / mpp)))
-  map.easeTo({ center: [(bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2], zoom, pitch: flat ? 0 : 58, bearing: flat ? 0 : -22, padding: { left: padL, top: 0, right: 0, bottom: 0 }, duration: ms })
+  map.easeTo({ center: [(bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2], zoom, pitch: flat ? 0 : pitch, bearing: flat ? 0 : bearing, padding: { left: padL, top: 0, right: 0, bottom: 0 }, duration: ms })
 }
 
 function shade(t: number) {
-  // t 0..1 → hijau muda ke hijau tua
   const a = [190, 238, 208], b = [20, 120, 72]
   return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`
 }
 
+/** Dua kotak (bak dan kabin) berarah bearing, ukuran diperbesar S kali agar terlihat pada zoom kota. */
+function truckPolys(pos: Pos, S: number, color: string, id: string) {
+  const th = (pos.bearing * Math.PI) / 180
+  const f = [Math.sin(th), Math.cos(th)], r = [Math.cos(th), -Math.sin(th)]
+  const lat = pos.p[1]
+  const kx = 1 / (111320 * Math.cos((lat * Math.PI) / 180)), ky = 1 / 110574
+  const corner = (a: number, b: number): [number, number] => [pos.p[0] + (a * f[0] + b * r[0]) * kx, pos.p[1] + (a * f[1] + b * r[1]) * ky]
+  const L = 7.5 * S, W = 2.5 * S, split = 0.18 * L
+  const rect = (a0: number, a1: number): [number, number][] => [corner(a0, -W / 2), corner(a1, -W / 2), corner(a1, W / 2), corner(a0, W / 2), corner(a0, -W / 2)]
+  return [
+    poly(rect(-0.5 * L, split), { id, k: 'bak', c: color, h: 2.9 * S }),
+    poly(rect(split, 0.5 * L), { id, k: 'kabin', c: C.ink, h: 2.3 * S }),
+  ]
+}
+const PHASE_LABEL = { jalan: 'Menuju TPA, bermuatan', timbang: 'Ditimbang di jembatan timbang', bongkar: 'Membongkar di TPA', kembali: 'Kembali ke TPS, kosong' } as const
+
+
+const SENS_OK = C.ok
 export default function GeoMap(p: Props) {
   const box = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MLMap | null>(null)
   const markers = useRef<Map<string, { m: Marker; el: HTMLButtonElement }>>(new Map())
+  const popup = useRef<Popup | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [ready, setReady] = useState(false)
   const [flat, setFlat] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [metric, setMetric] = useState<Metric>('timbulan')
   const cb = useRef(p); cb.current = p
   const firstFit = useRef(true)
-  const h = p.height ?? 520
+  const { scene, layers } = p
+  const sceneRef = useRef(scene); sceneRef.current = scene
+  const layersRef = useRef(layers); layersRef.current = layers
+
+  /* ---- armada: satu jam simulasi menggerakkan semua truk, timbangan, dan timbunan ---- */
+  const trips = useMemo<Trip[]>(() => buildTrips(p.rows.filter(r => p.kec === 'Semua' || tpsById(r.tpsId).kec === p.kec)), [p.rows, p.kec])
+  const tripsRef = useRef(trips); tripsRef.current = trips
+  const tasksRef = useRef(p.tasks); tasksRef.current = p.tasks
+  const devsRef = useRef(p.devices); devsRef.current = p.devices
+  const clock = useRef({ min: CLOCK_START, playing: false, speed: 1, dirty: true })
+  const [ui, setUi] = useState({ min: CLOCK_START, playing: false, speed: 1 })
+  const follow = useRef<{ id: string | null; since: number; bearing: number }>({ id: null, since: 0, bearing: 0 })
+  const [followId, setFollowId] = useState<string | null>(null)
+  const orbit = useRef(false)
+  const [orbitOn, setOrbitOn] = useState(false)
+
+  const setPlaying = useCallback((v: boolean) => { clock.current.playing = v; setUi(u => ({ ...u, playing: v })) }, [])
+  const setSpeed = useCallback((v: number) => { clock.current.speed = v; setUi(u => ({ ...u, speed: v })) }, [])
+  const setMin = useCallback((m: number) => { clock.current.min = m; clock.current.dirty = true; setUi(u => ({ ...u, min: m })) }, [])
+  const stopFollow = useCallback(() => { follow.current.id = null; setFollowId(null) }, [])
+  const startFollow = useCallback((id: string) => {
+    const map = mapRef.current; const t = tripsRef.current.find(x => x.id === id); if (!map || !t) return
+    const pos = positionOf(t, clock.current.min); if (!pos) return
+    orbit.current = false; setOrbitOn(false)
+    follow.current = { id, since: performance.now(), bearing: pos.bearing }
+    setFollowId(id)
+    map.flyTo({ center: pos.p, zoom: Math.max(map.getZoom(), 16), pitch: 64, bearing: pos.bearing, duration: reducedMotion() ? 0 : 1100, essential: false })
+  }, [])
+  const followNext = useCallback(() => {
+    const now = clock.current.min
+    const act = tripsRef.current.map(t => positionOf(t, now)).filter((x): x is Pos => !!x && x.phase === 'jalan')
+    const pick = act.find(a => a.trip.id !== follow.current.id) ?? act[0]
+    if (pick) startFollow(pick.trip.id)
+  }, [startFollow])
 
   /* ---- buat peta ---- */
   useEffect(() => {
@@ -86,12 +157,13 @@ export default function GeoMap(p: Props) {
     try {
       map = new maplibregl.Map({
         container: box.current, style: STYLE_URL, attributionControl: { compact: true },
-        center: [(KOTA_BOUNDS[0][0] + KOTA_BOUNDS[1][0]) / 2, (KOTA_BOUNDS[0][1] + KOTA_BOUNDS[1][1]) / 2], zoom: 11, pitch: 0, bearing: 0, maxPitch: 75, cooperativeGestures: false,
+        center: [(KOTA_BOUNDS[0][0] + KOTA_BOUNDS[1][0]) / 2, (KOTA_BOUNDS[0][1] + KOTA_BOUNDS[1][1]) / 2], zoom: 11, pitch: 0, bearing: 0, maxPitch: 78,
         locale: { 'NavigationControl.ZoomIn': 'Perbesar', 'NavigationControl.ZoomOut': 'Perkecil', 'NavigationControl.ResetBearing': 'Seret untuk memutar peta, klik untuk menghadap utara', 'AttributionControl.ToggleAttribution': 'Tampilkan atribusi peta', 'AttributionControl.MapFeedback': 'Umpan balik peta' },
       })
     } catch { setState('error'); return }
     mapRef.current = map
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
+    popup.current = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: 'geo-tip' })
     let loaded = false
     const giveUp = window.setTimeout(() => { if (!loaded) setState('error') }, 25000)
     map.on('error', e => {
@@ -112,7 +184,7 @@ export default function GeoMap(p: Props) {
       map.addLayer({ id: 'bld3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13.5,
         paint: { 'fill-extrusion-color': '#ffffff', 'fill-extrusion-opacity': 0.88, 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } }, firstSymbol)
 
-      map.addSource('kec', { type: 'geojson', data: KEC_GEOJSON as unknown as unknown as FC })
+      map.addSource('kec', { type: 'geojson', data: KEC_GEOJSON as unknown as FC })
       map.addLayer({ id: 'kec-fill', type: 'fill', source: 'kec', paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'fo'] } }, firstSymbol)
       map.addLayer({ id: 'kec-ext', type: 'fill-extrusion', source: 'kec', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.86, 'fill-extrusion-vertical-gradient': true } }, firstSymbol)
       map.addLayer({ id: 'kec-line', type: 'line', source: 'kec', paint: { 'line-color': C.deep, 'line-width': ['get', 'lw'], 'line-opacity': 0.8 } }, firstSymbol)
@@ -121,74 +193,207 @@ export default function GeoMap(p: Props) {
       map.addLayer({ id: 'cov-fill', type: 'fill', source: 'cov', paint: { 'fill-color': C.leaf, 'fill-opacity': 0.16 } }, firstSymbol)
       map.addLayer({ id: 'cov-line', type: 'line', source: 'cov', paint: { 'line-color': C.deep, 'line-width': 1.2, 'line-dasharray': [3, 3], 'line-opacity': 0.7 } }, firstSymbol)
 
+      map.addSource('routes', { type: 'geojson', data: fc([]) })
+      map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.deep, 'line-opacity': 0.28, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 14, 2.4, 17, 6] } }, firstSymbol)
+      map.addSource('route-hi', { type: 'geojson', data: fc([]) })
+      map.addLayer({ id: 'route-hi', type: 'line', source: 'route-hi', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.leaf, 'line-opacity': 0.95, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 14, 5, 17, 10] } }, firstSymbol)
+
+      map.addSource('lf', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: LANDFILL } as unknown as FC })
+      map.addLayer({ id: 'lf-fill', type: 'fill', source: 'lf', paint: { 'fill-color': '#d9c9a0', 'fill-opacity': 0.45 } }, firstSymbol)
+      map.addLayer({ id: 'lf-line', type: 'line', source: 'lf', paint: { 'line-color': C.alert, 'line-width': 2, 'line-dasharray': [2, 2] } }, firstSymbol)
+      map.addSource('pile', { type: 'geojson', data: fc([]) })
+      map.addLayer({ id: 'pile', type: 'fill-extrusion', source: 'pile', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true } })
+
       map.addSource('tpa', { type: 'geojson', data: fc([]) })
       map.addLayer({ id: 'tpa-shell', type: 'fill-extrusion', source: 'tpa', filter: ['==', ['get', 'k'], 'shell'], paint: { 'fill-extrusion-color': '#ffffff', 'fill-extrusion-opacity': 0.35, 'fill-extrusion-height': ['get', 'h'] } })
       map.addLayer({ id: 'tpa-col', type: 'fill-extrusion', source: 'tpa', filter: ['==', ['get', 'k'], 'col'], paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 0.95, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': true } })
 
       map.addSource('sens', { type: 'geojson', data: fc([]) })
-            map.addLayer({ id: 'sens-col', type: 'fill-extrusion', source: 'sens', filter: ['==', ['get', 'k'], 'col'], paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 0.95, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': true } })
+      map.addLayer({ id: 'sens-col', type: 'fill-extrusion', source: 'sens', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 0.95, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': true } })
+
+      map.addSource('trk', { type: 'geojson', data: fc([]) })
+      map.addLayer({ id: 'trk', type: 'fill-extrusion', source: 'trk', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 1, 'fill-extrusion-height': ['get', 'h'] } })
 
       map.on('click', e => {
+        const t = map.queryRenderedFeatures(e.point, { layers: ['trk'] })[0]
+        if (t && String(t.properties?.id).startsWith('D')) { const id = String(t.properties?.id); if (follow.current.id === id) stopFollow(); else startFollow(id); return }
         const hit = map.queryRenderedFeatures(e.point, { layers: ['sens-col'] })[0]
-        if (hit) cb.current.onSelect?.(String(hit.properties?.id)); else cb.current.onSelect?.(null)
+        if (hit) { cb.current.onSelect(String(hit.properties?.id)); return }
+        if (sceneRef.current === 'beban') {
+          const k = map.queryRenderedFeatures(e.point, { layers: ['kec-ext', 'kec-fill'] })[0]
+          if (k) { const name = String(k.properties?.kec) as Kec; cb.current.onKec?.(cb.current.kec === name ? 'Semua' : name); return }
+        }
+        cb.current.onSelect(null)
       })
-      map.on('mousemove', 'sens-col', () => { map.getCanvas().style.cursor = 'pointer' })
-      map.on('mouseleave', 'sens-col', () => { map.getCanvas().style.cursor = '' })
+      const tip = (layer: string) => {
+        map.on('mousemove', layer, e => {
+          const f = e.features?.[0]; const t = f?.properties?.tip; if (!t) return
+          map.getCanvas().style.cursor = 'pointer'
+          const el = document.createElement('div'); el.textContent = String(t)
+          popup.current?.setLngLat(e.lngLat).setDOMContent(el).addTo(map)
+        })
+        map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; popup.current?.remove() })
+      }
+      tip('sens-col'); tip('trk'); tip('kec-ext'); tip('kec-fill')
+      map.on('zoom', () => { clock.current.dirty = true })
+      const userMove = () => { if (follow.current.id) stopFollow(); if (orbit.current) { orbit.current = false; setOrbitOn(false) } }
+      map.on('dragstart', userMove); map.on('rotatestart', userMove); map.on('pitchstart', userMove)
 
       loaded = true; window.clearTimeout(giveUp)
       setState('ready'); setReady(true)
     })
     const mk = markers.current
-    return () => { window.clearTimeout(giveUp); mk.forEach(v => v.m.remove()); mk.clear(); map.remove(); mapRef.current = null }
-  }, [attempt])
+    return () => { window.clearTimeout(giveUp); popup.current?.remove(); mk.forEach(v => v.m.remove()); mk.clear(); map.remove(); mapRef.current = null }
+  }, [attempt, startFollow, stopFollow])
 
-  /* ---- data kecamatan, TPA, sensor ---- */
+  /* ---- data kecamatan, TPA, sensor, gateway ---- */
   useEffect(() => {
     const map = mapRef.current; if (!map || !ready) return
-    const ringMode = p.mode === 'ringkasan'
-    const metric = p.metric ?? 'timbulan'
+    const extrude = scene === 'beban'
     const meta = METRIC_META[metric]
-    const vals = (p.stats ?? []).map(s => s[metric]); const max = Math.max(1, ...vals); const min = Math.min(max, ...vals)
+    const vals = p.stats.map(s => s[metric]); const max = Math.max(1, ...vals); const min = Math.min(max, ...vals)
     const feats = KEC_GEOJSON.features.map(f => {
       const k = f.properties.kec as Kec
-      const st = p.stats?.find(s => s.kec === k)
+      const st = p.stats.find(s => s.kec === k)
       const on = p.kec === 'Semua' || p.kec === k
       const v = st ? st[metric] : 0
       const t = max === min ? 1 : (v - min) / (max - min)
       return { ...f, properties: {
-        kec: k, h: ringMode && st ? v * meta.m * (on ? 1 : 0.35) : 0,
-        c: ringMode ? shade(0.08 + 0.92 * t) : on ? '#c9ecd6' : '#e3f2e8',
-        fo: ringMode ? 0.5 : on ? 0.5 : 0.22, lw: p.kec === k ? 3 : 1.2,
+        kec: k, h: extrude && st ? v * meta.m * (on ? 1 : 0.35) : 0,
+        c: extrude ? shade(0.08 + 0.92 * t) : on ? '#c9ecd6' : '#e3f2e8',
+        fo: extrude ? 0.5 : on ? 0.4 : 0.18, lw: p.kec === k ? 3 : 1.2, tip: `${k} · ${nf(v, metric === 'residu' ? 0 : 1)} ${meta.unit}`,
       } }
     })
     ;(map.getSource('kec') as GeoJSONSource).setData(fc(feats))
-    map.setLayoutProperty('kec-ext', 'visibility', ringMode ? 'visible' : 'none')
+    map.setLayoutProperty('kec-ext', 'visibility', extrude ? 'visible' : 'none')
 
-    // TPA: cangkang = kapasitas 450 t, kolom = tonase masuk
-    const tp = p.tpa ?? 0
+    const tp = p.tpa
     const lvl = tp > 495 ? C.crit : tp > KAPASITAS_TPA ? C.alert : tp > 405 ? C.warn : C.ok
     const tpaLL: LngLat = [TPA_POS.lng, TPA_POS.lat]
-    ;(map.getSource('tpa') as GeoJSONSource).setData(fc(ringMode ? [
+    ;(map.getSource('tpa') as GeoJSONSource).setData(fc(extrude ? [
       { type: 'Feature', properties: { k: 'shell', h: KAPASITAS_TPA * METRIC_META.timbulan.m, c: '#fff' }, geometry: { type: 'Polygon', coordinates: [circle(tpaLL, 420, 28), circle(tpaLL, 405, 28).reverse()] } },
       poly(circle(tpaLL, 300, 28), { k: 'col', h: tp * METRIC_META.timbulan.m, c: lvl }),
     ] : []))
 
-    // sensor
-    const devs = (p.devices ?? []).filter(d => d.type === 'LDDS75')
-    const now = p.now ?? Date.now()
-    ;(map.getSource('sens') as GeoJSONSource).setData(fc(ringMode ? [] : devs.flatMap(d => {
-      const stale = (now - d.lastSeenAt) / 60000 > STALE_MIN
-      const c = stale ? C.mute : d.fill >= 80 ? C.alert : d.fill >= 60 ? C.warn : C.ok
+    const showSens = layers.sensor && scene !== 'beban'
+    ;(map.getSource('sens') as GeoJSONSource).setData(fc(showSens ? p.devices.filter(d => d.type === 'LDDS75').map(d => {
+      const stale = (p.now - d.lastSeenAt) / 60000 > p.thr.silentH * 60
+      const c = stale ? C.mute : d.fill >= p.thr.fill ? C.alert : d.fill >= p.thr.fill * 0.75 ? C.warn : SENS_OK
       const dim = p.kec !== 'Semua' && d.kec !== p.kec
-      return [
-        poly(circle([d.lng, d.lat], 170, 14), { k: 'col', h: Math.max(30, d.fill * (dim ? 3 : 10)), c: dim ? C.mute : c, id: d.id }),
-      ]
-    })))
-    map.setLayoutProperty('sens-col', 'visibility', ringMode ? 'none' : 'visible')
+      return poly(circle([d.lng, d.lat], 170, 14), { k: 'col', h: Math.max(30, d.fill * (dim ? 3 : 10)), c: dim ? C.mute : c, id: d.id, tip: `${d.name} · ${Math.round(d.fill)}%` })
+    }) : []))
+    ;(map.getSource('cov') as GeoJSONSource).setData(fc(layers.gateway && scene !== 'beban' ? GATEWAYS.map(g => poly(circle([g.lng, g.lat], 2600, 48), { id: g.id })) : []))
+  }, [ready, scene, layers.sensor, layers.gateway, metric, p.kec, p.stats, p.tpa, p.devices, p.now, p.thr])
 
-    // cakupan gateway
-    ;(map.getSource('cov') as GeoJSONSource).setData(fc(!ringMode && p.coverage ? GATEWAYS.map(g => poly(circle([g.lng, g.lat], 2600, 48), { id: g.id })) : []))
-  }, [ready, p.mode, p.kec, p.stats, p.metric, p.tpa, p.devices, p.now, p.coverage])
+  /* ---- rute hari ini sesuai filter ---- */
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !ready) return
+    const bases = Array.from(new Set(trips.map(t => t.base)))
+    ;(map.getSource('routes') as GeoJSONSource).setData(fc(bases.filter(b => ROUTES[b]).map(b => ({ type: 'Feature', properties: { b }, geometry: { type: 'LineString', coordinates: ROUTES[b] } }))))
+    clock.current.dirty = true
+  }, [ready, trips])
+
+  /* ---- visibilitas lapisan dan kamera per adegan ---- */
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !ready) return
+    const vis = (id: string, on: boolean) => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+    const fleet = scene !== 'beban'
+    vis('routes', fleet && layers.rute); vis('trk', fleet && (layers.armada || p.tasks.length > 0)); vis('route-hi', fleet)
+    vis('lf-fill', fleet); vis('lf-line', fleet); vis('pile', scene === 'tpa' && layers.armada)
+    clock.current.dirty = true
+  }, [ready, scene, layers.rute, layers.armada, p.tasks.length])
+
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !ready) return
+    if (scene === 'beban') { stopFollow() }
+    orbit.current = false; setOrbitOn(false)
+    const first = firstFit.current; firstFit.current = false
+    const ms = reducedMotion() || first ? 0 : 1800
+    if (scene === 'tpa') {
+      stopFollow()
+      map.easeTo({ center: [(WEIGH[0] + TPA_POS.lng) / 2 + 0.0004, (WEIGH[1] + TPA_POS.lat) / 2], zoom: 15.6, pitch: 66, bearing: 300, padding: { left: 0, top: 0, right: 0, bottom: 60 }, duration: ms })
+    } else if (p.kec === 'Semua') fitView({ map, bb: KOTA_BOUNDS, ringkasan: false, flat, ms, pitch: scene === 'operasi' ? 52 : 58, bearing: scene === 'operasi' ? 14 : -22 })
+    else { const f = KEC_GEOJSON.features.find(x => x.properties.kec === p.kec); if (f) fitView({ map, bb: bboxOf(f), ringkasan: false, flat, ms, pitch: 56 }) }
+  }, [ready, scene, p.kec, flat, stopFollow])
+
+  /* ---- perintah dari halaman lain ---- */
+  useEffect(() => {
+    const c = p.command; const map = mapRef.current; if (!c || !map || !ready) return
+    if (c.type === 'scene' && c.scene) p.onScene(c.scene)
+    if (c.type === 'focus-dev' && c.devId) {
+      const d = p.devices.find(x => x.id === c.devId)
+      if (d) { p.onScene('operasi'); p.onLayers({ ...layersRef.current, sensor: true }); p.onSelect(d.id); map.flyTo({ center: [d.lng, d.lat], zoom: 15, pitch: 62, bearing: map.getBearing(), duration: reducedMotion() ? 0 : 1600, essential: false }) }
+    }
+    if (c.type === 'follow-trip' && c.tripId) {
+      const t = tripsRef.current.find(x => x.id === c.tripId)
+      if (t) { p.onScene('operasi'); p.onLayers({ ...layersRef.current, armada: true }); setMin(Math.max(CLOCK_START, t.tDepart + (t.tWeigh - t.tDepart) * 0.45)); setPlaying(true); window.setTimeout(() => startFollow(t.id), 60) }
+    }
+    p.onCommandDone()
+  }, [p.command, ready])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---- satu jam yang menggerakkan segalanya ---- */
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !ready) return
+    if (!reducedMotion() && !clock.current.playing && clock.current.min === CLOCK_START) setPlaying(true)
+    let raf = 0, last = performance.now(), lastUi = 0, lastN = -1
+    const tick = (t: number) => {
+      const dt = Math.min(0.1, (t - last) / 1000); last = t
+      const c = clock.current
+      if (c.playing) {
+        c.min += dt * c.speed * SIM_MIN_PER_SEC; c.dirty = true
+        if (c.min >= CLOCK_END) { c.min = CLOCK_END; c.playing = false; setUi(u => ({ ...u, playing: false, min: CLOCK_END })) }
+      }
+      const activeTasks = tasksRef.current.filter(x => !x.done)
+      if (sceneRef.current !== 'beban' && (c.dirty || activeTasks.length)) {
+        c.dirty = false
+        const trs = tripsRef.current, ly = layersRef.current
+        const S = Math.min(60, Math.max(1, (14 * (156543 * Math.cos((TPA_POS.lat * Math.PI) / 180)) / Math.pow(2, map.getZoom())) / 7.5))
+        const feats: unknown[] = []
+        let followPos: Pos | null = null
+        if (ly.armada) {
+          for (const tr of trs) {
+            const pos = positionOf(tr, c.min); if (!pos) continue
+            const isF = follow.current.id === tr.id
+            if (isF) followPos = pos
+            const col = isF ? '#ffffff' : !tr.scanned ? C.warn : pos.phase === 'kembali' ? C.pale : pos.phase === 'timbang' || pos.phase === 'bongkar' ? C.alert : C.deep
+            for (const f of truckPolys(pos, S, col, tr.id)) { (f.properties as Record<string, unknown>).tip = `${tr.plate} · ${nf(tr.neto, 1)} t`; feats.push(f) }
+          }
+        }
+        for (const tk of activeTasks) {
+          const dev = devsRef.current.find(d => d.id === tk.devId); if (!dev) continue
+          const dp = dispatchPos(baseOf(dev.name), tk.t0, Date.now()); if (!dp) continue
+          const pos: Pos = { trip: undefined as unknown as Trip, phase: 'jalan', p: dp.p, bearing: dp.bearing, loaded: dp.phase === 'kembali' }
+          for (const f of truckPolys(pos, S * 1.15, C.leaf, `T${tk.id}`)) { (f.properties as Record<string, unknown>).tip = `Truk tugas angkut · ${dev.name}`; feats.push(f) }
+        }
+        ;(map.getSource('trk') as GeoJSONSource).setData(fc(feats))
+        if (sceneRef.current === 'tpa') {
+          const tn = tonnageAt(trs, c.min)
+          if (tn.nWeighed !== lastN) {
+            lastN = tn.nWeighed
+            const ring = LANDFILL.coordinates[0]
+            const cx = ring.reduce((a, q) => a + q[0], 0) / ring.length, cy = ring.reduce((a, q) => a + q[1], 0) / ring.length
+            const inner = ring.map(q => [cx + (q[0] - cx) * 0.6, cy + (q[1] - cy) * 0.6] as [number, number])
+            ;(map.getSource('pile') as GeoJSONSource).setData(fc(tn.weighed > 0 ? [poly(inner, { c: tn.weighed > KAPASITAS_TPA ? C.alert : C.ok, h: Math.max(2, tn.weighed * PILE_M_PER_TON) })] : []))
+          }
+        }
+        const fid = follow.current.id
+        const ft = fid ? trs.find(x => x.id === fid) : null
+        ;(map.getSource('route-hi') as GeoJSONSource).setData(fc(ft && ROUTES[ft.base] ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ROUTES[ft.base] } }] : []))
+        if (fid && !followPos) stopFollow()
+        else if (followPos && t - follow.current.since > 1200) {
+          const f = follow.current
+          const diff = ((followPos.bearing - f.bearing + 540) % 360) - 180
+          f.bearing = (f.bearing + diff * (1 - Math.exp(-dt * 2.5)) + 360) % 360
+          map.jumpTo({ center: followPos.p, bearing: f.bearing })
+        }
+      }
+      if (orbit.current) map.setBearing(map.getBearing() + dt * 7)
+      if (t - lastUi > 120) { lastUi = t; setUi(u => (u.min === c.min ? u : { ...u, min: c.min })) }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [ready, setPlaying, stopFollow])
 
   /* ---- penanda HTML yang bisa difokus keyboard ---- */
   const syncMarker = useCallback((id: string, lngLat: LngLat, cls: string, label: string, aria: string, onClick?: () => void, active = false) => {
@@ -210,43 +415,42 @@ export default function GeoMap(p: Props) {
     const map = mapRef.current; if (!map || !ready) return
     const keep = new Set<string>()
     const add = (id: string, ...a: Parameters<typeof syncMarker> extends [string, ...infer R] ? R : never) => { keep.add(id); syncMarker(id, ...a) }
-    const tpa = p.tpa ?? 0
-    add('tpa', [TPA_POS.lng, TPA_POS.lat], 'pin-tpa', p.mode === 'ringkasan' ? `TPA Supit Urang · ${nf(tpa, 1)} t (${nf((tpa / KAPASITAS_TPA) * 100, 0)}%)` : 'TPA Supit Urang', `TPA Supit Urang, tonase masuk ${nf(tpa, 1)} ton, kapasitas rancang ${KAPASITAS_TPA} ton`)
-    if (p.mode === 'telemetri') {
-      GATEWAYS.forEach(g => add(g.id, [g.lng, g.lat], 'pin-gw', g.id, `Gateway ${g.id}, ${g.model}, ${g.name}`))
-      const now = p.now ?? Date.now()
-      ;(p.devices ?? []).forEach(d => {
-        const stale = (now - d.lastSeenAt) / 60000 > STALE_MIN
-        const al = deviceAlerts(d, now).length > 0
-        const lab = d.type === 'LDDS75' ? (d.fill >= 80 || p.selected === d.id ? `${d.name.replace('TPS ', '')} ${Math.round(d.fill)}%` : '') : (p.selected === d.id ? d.name : '')
-        const cls = d.type === 'LDDS75' ? `pin-dev ${stale ? 'is-stale' : d.fill >= 80 ? 'is-full' : d.fill >= 60 ? 'is-mid' : 'is-ok'}${al ? ' has-alert' : ''}` : 'pin-fac'
-        add(d.id, [d.lng, d.lat], cls, lab, `${d.name}, ${d.type === 'LDDS75' ? `isi ${Math.round(d.fill)} persen` : 'node timbang'}`, () => cb.current.onSelect?.(p.selected === d.id ? null : d.id), p.selected === d.id)
+    add('tpa', [TPA_POS.lng, TPA_POS.lat], 'pin-tpa', `TPA Supit Urang · ${nf(p.tpa, 1)} t (${nf((p.tpa / KAPASITAS_TPA) * 100, 0)}%)`, `TPA Supit Urang, tonase masuk ${nf(p.tpa, 1)} ton, kapasitas rancang ${KAPASITAS_TPA} ton`, scene === 'tpa' ? undefined : () => cb.current.onScene('tpa'))
+    if (scene !== 'beban') {
+      add('wb', WEIGH, 'pin-wb', scene === 'tpa' ? 'Jembatan timbang (posisi asumsi)' : '', 'Jembatan timbang TPA Supit Urang, posisi asumsi')
+      if (layers.gateway) GATEWAYS.forEach(g => add(g.id, [g.lng, g.lat], 'pin-gw', g.id, `Gateway ${g.id}, ${g.model}, ${g.name}`))
+      if (layers.sensor) p.devices.forEach(d => {
+        const stale = (p.now - d.lastSeenAt) / 60000 > p.thr.silentH * 60
+        const al = deviceAlerts(d, p.now, p.thr).length > 0
+        const full = d.type === 'LDDS75' && d.fill >= p.thr.fill
+        const lab = d.type === 'LDDS75' ? (full || p.selected === d.id ? `${d.name.replace('TPS ', '')} ${Math.round(d.fill)}%` : '') : (p.selected === d.id ? d.name : '')
+        const cls = d.type === 'LDDS75' ? `pin-dev ${stale ? 'is-stale' : full ? 'is-full' : d.fill >= p.thr.fill * 0.75 ? 'is-mid' : 'is-ok'}${al ? ' has-alert' : ''}` : 'pin-fac'
+        add(d.id, [d.lng, d.lat], cls, lab, `${d.name}, ${d.type === 'LDDS75' ? `isi ${Math.round(d.fill)} persen` : 'node timbang'}`, () => cb.current.onSelect(cb.current.selected === d.id ? null : d.id), p.selected === d.id)
       })
     }
     markers.current.forEach((v, id) => { if (!keep.has(id)) { v.m.remove(); markers.current.delete(id) } })
-  }, [ready, p.mode, p.devices, p.now, p.selected, p.tpa, syncMarker])
+  }, [ready, scene, layers.sensor, layers.gateway, p.devices, p.now, p.selected, p.tpa, p.thr, syncMarker])
 
-  /* ---- kamera mengikuti filter kecamatan dan pilihan perangkat ---- */
+  /* ---- kamera mengikuti perangkat terpilih ---- */
   useEffect(() => {
-    const map = mapRef.current; if (!map || !ready) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const first = firstFit.current; firstFit.current = false
-    const dur = reduce || first ? 0 : 1200
-    if (p.mode === 'telemetri' && p.selected) {
-      const d = p.devices?.find(x => x.id === p.selected); if (d) { map.flyTo({ center: [d.lng, d.lat], zoom: Math.max(map.getZoom(), 14.2), duration: dur, essential: false }); return }
-    }
-    const ringkasan = p.mode === 'ringkasan'
-    const ms = reduce || first ? 0 : 1600
-    if (p.kec === 'Semua') fitView({ map, bb: KOTA_BOUNDS, ringkasan, flat, ms })
-    else { const f = KEC_GEOJSON.features.find(x => x.properties.kec === p.kec); if (f) fitView({ map, bb: bboxOf(f), ringkasan, flat, ms }) }
-  }, [ready, p.kec, p.selected, p.mode, flat])  // eslint-disable-line react-hooks/exhaustive-deps
+    const map = mapRef.current; if (!map || !ready || !p.selected || scene === 'beban') return
+    const d = p.devices.find(x => x.id === p.selected)
+    if (d) map.flyTo({ center: [d.lng, d.lat], zoom: Math.max(map.getZoom(), 14.6), pitch: 60, duration: reducedMotion() ? 0 : 1200, essential: false })
+  }, [ready, p.selected])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const toggleFlat = () => { setFlat(f => !f) }
-  const reset = () => { const m = mapRef.current; if (m) fitView({ map: m, bb: KOTA_BOUNDS, ringkasan: p.mode === 'ringkasan', flat, ms: 900 }) }
+  const toggleFlat = () => setFlat(f => !f)
+  const reset = () => { const m = mapRef.current; if (m) { stopFollow(); fitView({ map: m, bb: KOTA_BOUNDS, ringkasan: false, flat, ms: 900, pitch: scene === 'operasi' ? 52 : 58, bearing: scene === 'operasi' ? 14 : -22 }) } }
+  const toggleOrbit = () => { const v = !orbit.current; orbit.current = v; setOrbitOn(v); if (v) stopFollow() }
+  const setLayer = (k: keyof Layers) => p.onLayers({ ...layers, [k]: !layers[k] })
+
+  const tn = useMemo(() => tonnageAt(trips, ui.min), [trips, ui.min])
+  const ft = followId ? trips.find(t => t.id === followId) : null
+  const fpos = ft ? positionOf(ft, ui.min) : null
+  const showFleet = scene !== 'beban' && layers.armada
 
   return (
-    <div className="relative" style={{ height: h }}>
-      <div ref={box} style={{ position: 'absolute', inset: 0 }} role="application" aria-label={p.mode === 'ringkasan' ? 'Peta 3D Kota Malang: tinggi blok kecamatan mengikuti nilai metrik terpilih' : 'Peta 3D sebaran sensor, gateway, dan TPA Supit Urang'} />
+    <div className="relative h-full min-h-[420px]" style={p.height ? { height: p.height } : undefined}>
+      <div ref={box} style={{ position: 'absolute', inset: 0 }} role="application" aria-label="Peta 3D Kota Malang: sensor TPS, armada truk, dan TPA Supit Urang" />
       {state === 'loading' && (
         <div className="absolute inset-0 grid place-items-center bg-paper/80" role="status">
           <div className="text-center text-sm text-muted"><span className="geo-spin" aria-hidden /><p className="mt-3">Memuat peta Kota Malang dari OpenStreetMap…</p></div>
@@ -256,16 +460,78 @@ export default function GeoMap(p: Props) {
         <div className="absolute inset-0 grid place-items-center bg-paper p-6" role="alert">
           <div className="max-w-sm text-center text-sm">
             <p className="font-semibold">Peta dasar tidak dapat dimuat.</p>
-            <p className="text-muted mt-1">Tile OpenStreetMap atau elevasi tidak terjangkau dari jaringan ini. Data, tabel, dan peringatan di halaman ini tetap berjalan.</p>
+            <p className="text-muted mt-1">Tile OpenStreetMap atau elevasi tidak terjangkau dari jaringan ini. Daftar tindakan, TPS, dan rit di halaman ini tetap berjalan.</p>
             <button className="mt-3 h-8 px-3 rounded-sm bg-brand text-white text-[13px] font-medium" onClick={() => setAttempt(a => a + 1)}>Muat ulang peta</button>
           </div>
         </div>
       )}
-      <div className="absolute left-3 bottom-8 flex gap-2 z-10">
+
+      <div className="absolute top-3 left-3 z-10 geo-card p-2 max-w-[calc(100%-70px)]">
+        <div role="radiogroup" aria-label="Adegan peta" className="inline-flex rounded-sm border border-line-strong overflow-hidden bg-surface">
+          {([['operasi', 'Operasi'], ['beban', 'Beban kecamatan'], ['tpa', 'Zona TPA']] as [Scene, string][]).map(([v, l], i) => (
+            <button key={v} role="radio" aria-checked={scene === v} onClick={() => p.onScene(v)} className={cn('h-8 px-2.5 text-[12.5px] font-medium whitespace-nowrap transition-colors', i > 0 && 'border-l border-line-strong', scene === v ? 'bg-ink text-white' : 'hover:bg-wash')}>{v === 'beban' ? <><span className="sm:hidden">Beban</span><span className="hidden sm:inline">{l}</span></> : l}</button>
+          ))}
+        </div>
+        {scene !== 'beban' ? (
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Lapisan peta">
+            {([['sensor', 'Sensor TPS'], ['armada', 'Armada'], ['rute', 'Rute'], ['gateway', 'Gateway']] as [keyof Layers, string][]).map(([k, l]) => (
+              <button key={k} aria-pressed={layers[k]} onClick={() => setLayer(k)} className={cn('chip', layers[k] && 'chip-on')}>{l}</button>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-2">
+            <div role="radiogroup" aria-label="Metrik tinggi blok" className="inline-flex rounded-sm border border-line-strong overflow-hidden bg-surface">
+              {(Object.keys(METRIC_META) as Metric[]).map((m, i) => (
+                <button key={m} role="radio" aria-checked={metric === m} onClick={() => setMetric(m)} className={cn('h-7 px-2 text-xs font-medium', i > 0 && 'border-l border-line-strong', metric === m ? 'bg-brand text-white' : 'hover:bg-wash')}>{METRIC_META[m].label}</button>
+              ))}
+            </div>
+            <p className="text-[11px] text-faint mt-1.5 leading-snug max-w-[250px]">Tinggi blok = {METRIC_META[metric].label.toLowerCase()} per kecamatan (alokasi simulasi). Klik blok untuk memfilter.</p>
+          </div>
+        )}
+      </div>
+
+      <div className="absolute top-[112px] right-3 flex flex-col gap-2 items-end z-10">
+        {scene === 'tpa' && <button className="geo-btn" onClick={toggleOrbit} aria-pressed={orbitOn}>{orbitOn ? 'Hentikan putaran' : 'Putar kamera'}</button>}
         <button className="geo-btn" onClick={toggleFlat} aria-pressed={flat}>{flat ? 'Tampilan 3D' : 'Tampilan datar'}</button>
         <button className="geo-btn" onClick={reset}>Pusat kota</button>
       </div>
+
+      {followId && ft && (
+        <div className="absolute top-[118px] left-3 w-[270px] max-w-[calc(100%-130px)] z-10 geo-card p-3 text-[13px] page-in" role="status">
+          <div className="flex items-baseline justify-between gap-2"><p className="font-semibold num">{ft.plate}</p><span className="text-xs text-muted">{ft.truckId}</span></div>
+          <p className="text-muted text-xs mt-0.5">{fpos ? PHASE_LABEL[fpos.phase] : 'Selesai'}</p>
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+            <dt className="text-muted">Asal</dt><dd>{ft.tpsName}</dd>
+            <dt className="text-muted">Muatan</dt><dd className="num">{nf(ft.neto, 2)} t neto</dd>
+            <dt className="text-muted">Timbang</dt><dd className="num">{fmtClock(ft.tWeigh)}</dd>
+            <dt className="text-muted">Ritasi QR</dt><dd className={ft.scanned ? '' : 'text-warn font-semibold'}>{ft.scanned ? 'Tercatat' : 'Tidak terscan'}</dd>
+          </dl>
+          <button className="geo-btn mt-2 w-full" onClick={stopFollow}>Berhenti mengikuti</button>
+        </div>
+      )}
+
+      {showFleet && (
+        <div className="absolute left-3 right-3 bottom-9 z-10 geo-card px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button className="geo-btn !h-8 min-w-[76px]" onClick={() => { if (!ui.playing && clock.current.min >= CLOCK_END) setMin(CLOCK_START); setPlaying(!ui.playing) }} aria-pressed={ui.playing}>{ui.playing ? 'Jeda' : clock.current.min >= CLOCK_END ? 'Ulangi' : 'Putar'}</button>
+            <label className="flex items-center gap-2 flex-1 min-w-[160px]">
+              <span className="num text-[15px] font-semibold w-[48px]">{fmtClock(ui.min)}</span>
+              <input type="range" className="geo-range flex-1" min={CLOCK_START} max={CLOCK_END} step={1} value={Math.round(ui.min)} aria-label="Jam pemutar rit hari ini" aria-valuetext={`Pukul ${fmtClock(ui.min)}`} onChange={e => setMin(+e.target.value)} />
+            </label>
+            <div role="radiogroup" aria-label="Kecepatan pemutar" className="inline-flex rounded-sm border border-line-strong overflow-hidden">
+              {[0.5, 1, 2, 4].map((v, i) => (
+                <button key={v} role="radio" aria-checked={ui.speed === v} onClick={() => setSpeed(v)} className={cn('h-8 px-2 text-xs font-medium', i > 0 && 'border-l border-line-strong', ui.speed === v ? 'bg-ink text-white' : 'hover:bg-wash')}>{v}×</button>
+              ))}
+            </div>
+            <button className="geo-btn !h-8" onClick={followNext}>Ikuti truk</button>
+          </div>
+          <p className="mt-1.5 text-xs text-muted num">
+            <b className="text-ink">{tn.nWeighed}</b> dari {trips.length} rit ditimbang · <b className="text-ink">{nf(tn.weighed, 1)} t</b> ·{' '}
+            <span className={tn.weighed > KAPASITAS_TPA ? 'text-alert font-semibold' : ''}>{nf((tn.weighed / KAPASITAS_TPA) * 100, 0)}% dari {KAPASITAS_TPA} t</span>
+            <span className="text-faint hidden sm:inline"> · klik truk untuk mengikutinya. Ukuran truk diperbesar agar terlihat.</span>
+          </p>
+        </div>
+      )}
     </div>
   )
 }
-

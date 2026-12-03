@@ -293,18 +293,21 @@ export function seedDevices(now: number): Device[] {
   return devs
 }
 
-export const BATT_MIN = 3.3 // V, ambang awal (dikalibrasi saat pilot)
-export const FILL_ALERT = 80
-export const STALE_MIN = 24 * 60
+export interface Thresholds { fill: number; batt: number; silentH: number }
+export const DEFAULT_THR: Thresholds = { fill: 80, batt: 3.3, silentH: 24 }
+export const BATT_MIN = DEFAULT_THR.batt // V, ambang awal (dikalibrasi saat pilot)
+export const FILL_ALERT = DEFAULT_THR.fill
+export const STALE_MIN = DEFAULT_THR.silentH * 60
 
 export type DevAlert = { kind: 'penuh' | 'baterai' | 'senyap' | 'sinyal'; text: string }
-export function deviceAlerts(d: Device, nowMs: number): DevAlert[] {
+export function deviceAlerts(d: Device, nowMs: number, thr: Thresholds = DEFAULT_THR): DevAlert[] {
   const out: DevAlert[] = []
   const age = (nowMs - d.lastSeenAt) / 60000
-  if (age > STALE_MIN) out.push({ kind: 'senyap', text: `Tanpa data ${Math.floor(age / 60)} jam (> 24 jam)` })
-  if (d.type === 'LDDS75' && d.fill >= FILL_ALERT) out.push({ kind: 'penuh', text: `Isi ${Math.round(d.fill)}% (≥ ${FILL_ALERT}%)` })
-  if (d.battV < BATT_MIN) out.push({ kind: 'baterai', text: `Baterai ${d.battV.toFixed(2)} V (< ${BATT_MIN} V)` })
-  if (d.rssi <= -115 && age <= STALE_MIN) out.push({ kind: 'sinyal', text: `RSSI ${d.rssi} dBm lemah` })
+  const stale = thr.silentH * 60
+  if (age > stale) out.push({ kind: 'senyap', text: `Tanpa data ${Math.floor(age / 60)} jam (> ${thr.silentH} jam)` })
+  if (d.type === 'LDDS75' && d.fill >= thr.fill) out.push({ kind: 'penuh', text: `Isi ${Math.round(d.fill)}% (≥ ${thr.fill}%)` })
+  if (d.battV < thr.batt) out.push({ kind: 'baterai', text: `Baterai ${d.battV.toFixed(2)} V (< ${thr.batt} V)` })
+  if (d.rssi <= -115 && age <= stale) out.push({ kind: 'sinyal', text: `RSSI ${d.rssi} dBm lemah` })
   return out
 }
 
