@@ -5,17 +5,19 @@
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --font-serif: "Newsreader", Georgia, serif;
 
-  --color-paper: #f6f3ec;
+  --color-paper: #eef8f1;
   --color-surface: #ffffff;
-  --color-line: #e2ddd0;
-  --color-line-strong: #cdc6b5;
-  --color-ink: #1c1b17;
-  --color-muted: #4d4a40;
-  --color-faint: #645f52;
-  --color-wash: #efebe0;
+  --color-line: #d3e9da;
+  --color-line-strong: #b0d3bd;
+  --color-ink: #10261a;
+  --color-muted: #3c5a48;
+  --color-faint: #4f6b5a;
+  --color-wash: #e4f4ea;
 
-  --color-brand: #0b5d4b;
-  --color-brand-soft: #e6f1ee;
+  --color-brand: #12794a;
+  --color-brand-soft: #d9f3e3;
+  --color-leaf: #6fd49a;
+  --shadow-lift: 0 1px 2px rgb(16 80 48 / 0.08), 0 18px 40px -22px rgb(16 90 52 / 0.45);
 
   --color-ok: #166534;
   --color-ok-soft: #e8f3ec;
@@ -28,7 +30,7 @@
   --color-info: #3d3a31;
 }
 
-html { background: var(--color-paper); }
+html { background: linear-gradient(180deg, #d9f3e3 0, var(--color-paper) 380px) var(--color-paper) no-repeat; }
 body {
   font-family: var(--font-sans);
   color: var(--color-ink);
@@ -47,7 +49,7 @@ body {
 button, a[href], summary, select, label[for], [role="button"], [role="tab"], [role="radio"], [role="switch"], input[type="checkbox"], input[type="radio"] { cursor: pointer; }
 button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
-::selection { background: var(--color-brand); color: #fff; }
+::selection { background: var(--color-leaf); color: var(--color-ink); }
 
 @keyframes pulse-ring {
   0% { transform: scale(0.6); opacity: 0.55; }
@@ -62,3 +64,25 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 @media print { .no-print { display: none !important; } }
 
 .pita-selisih { background-image: repeating-linear-gradient(135deg, var(--color-warn) 0 2px, transparent 2px 5px); }
+
+/* ---- penanda peta ---- */
+.geo-pin { position: relative; width: 18px; height: 18px; padding: 0; border: 2px solid #fff; border-radius: 9999px; background: var(--color-brand); box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+.geo-pin:not([data-label=""])::after { content: attr(data-label); position: absolute; left: 50%; top: -8px; transform: translate(-50%, -100%); white-space: nowrap; font: 600 11.5px/1 var(--font-sans); color: var(--color-ink); background: #fff; border: 1px solid var(--color-line-strong); border-radius: 3px; padding: 4px 6px; box-shadow: 0 2px 6px rgb(0 0 0 / .15); pointer-events: none; }
+.geo-pin.is-ok { background: #178a52; } .geo-pin.is-mid { background: #b7791f; } .geo-pin.is-full { background: #c2410c; }
+.geo-pin.is-stale { background: #fff; border-color: #6b7f72; }
+.geo-pin.has-alert::before { content: ""; position: absolute; right: -6px; top: -6px; width: 9px; height: 9px; border-radius: 9999px; background: #9f1d1d; border: 1.5px solid #fff; }
+.geo-pin.is-active { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+/* node timbang: persegi hijau; gateway: persegi gelap */
+.geo-pin.pin-fac { border-radius: 3px; background: var(--color-brand); width: 15px; height: 15px; }
+.geo-pin.pin-gw { border-radius: 3px; width: 16px; height: 16px; background: var(--color-ink); animation: none; }
+.geo-pin.pin-gw:not([data-label=""])::after { color: #fff; background: var(--color-ink); border-color: var(--color-ink); }
+.geo-pin.pin-tpa { width: 14px; height: 14px; background: var(--color-ink); }
+.geo-pin.pin-tpa::after { top: auto; bottom: -8px; transform: translate(-50%, 100%); }
+.geo-btn { height: 32px; padding: 0 12px; background: #fff; border: 1px solid var(--color-line-strong); border-radius: 4px; font-size: 13px; font-weight: 500; box-shadow: 0 2px 6px rgb(0 0 0 / .12); }
+.geo-btn:hover { background: var(--color-brand-soft); }
+.geo-btn[aria-pressed="true"] { background: var(--color-ink); color: #fff; }
+.geo-spin { display: inline-block; width: 26px; height: 26px; border: 3px solid var(--color-line-strong); border-top-color: var(--color-brand); border-radius: 9999px; animation: geo-spin 0.9s linear infinite; }
+@keyframes geo-spin { to { transform: rotate(360deg); } }
+.maplibregl-ctrl-group button { cursor: pointer; }
+.tilt { transition: transform 0.18s ease-out, box-shadow 0.18s; transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .geo-spin { animation-duration: 3s; } .tilt { transform: none !important; transition: none; } }

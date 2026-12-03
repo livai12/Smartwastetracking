@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useStore, ROLES } from '../lib/store'
 import { Card, CardHead, Badge, Button, Select, Field, inputCls, Meter, Pulse, Segmented } from '../components/ui'
-import { KecMap } from '../components/charts'
 import { GATEWAYS, deviceAlerts, distFromFill, sensorErr, STALE_MIN, BATT_MIN, type Device } from '../lib/data'
 import { nf, ageLabel, fmtTime } from '../lib/format'
+
+const GeoMap = lazy(() => import('../components/GeoMap'))
 
 export default function Telemetri() {
   const s = useStore()
@@ -35,11 +36,14 @@ export default function Telemetri() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <Card className="rise">
-          <CardHead eyebrow="Peta sebaran titik pilot" title="Kota Malang, lima kecamatan" aside={<span className="inline-flex items-center gap-1.5"><Pulse tone={s.live ? 'ok' : 'off'} />{s.live ? 'Waktu simulasi' : 'Dijeda'} <b className="num text-ink">{fmtTime(s.simNow)}</b></span>} />
-          <div className="p-3" onClick={() => setSel(null)}><KecMap devices={s.devices} kec={s.kec} selected={sel} onSelect={setSel} now={s.simNow} coverage={cov} /></div>
+          <CardHead eyebrow="Peta sebaran titik pilot" title="Kolom 3D: tinggi = keterisian kontainer" aside={<span className="inline-flex items-center gap-1.5"><Pulse tone={s.live ? 'ok' : 'off'} />{s.live ? 'Waktu simulasi' : 'Dijeda'} <b className="num text-ink">{fmtTime(s.simNow)}</b></span>} />
+          <Suspense fallback={<div className="h-[560px] grid place-items-center text-sm text-muted bg-paper" role="status">Menyiapkan peta 3D…</div>}>
+            <GeoMap mode="telemetri" kec={s.kec} devices={s.devices} selected={sel} onSelect={setSel} now={s.simNow} coverage={cov} height={560} />
+          </Suspense>
           <div className="px-5 pb-4 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted border-t border-line pt-3">
             <Legend c="var(--color-ok)" t="Sensor isi &lt;60%" /><Legend c="var(--color-warn)" t="60–79%" /><Legend c="var(--color-alert)" t="≥80% (notifikasi)" />
             <Legend c="#fff" ring t="Tanpa data &gt;24 jam" /><Legend c="var(--color-brand)" diamond t="Node timbang LCC01-LB" />
+            <span className="basis-full text-[11px] text-faint">Peta: OpenStreetMap, batas kecamatan dari kelurahan OSM, elevasi AWS Terrain Tiles. Posisi titik pilot, TPS3R/PDU, dan gateway adalah asumsi di pusat kelurahan (Bab 4.2.1). Tinggi kolom dilebihkan agar terlihat.</span>
           </div>
         </Card>
 
@@ -145,7 +149,7 @@ export default function Telemetri() {
 }
 
 function Legend({ c, t, ring, diamond }: { c: string; t: string; ring?: boolean; diamond?: boolean }) {
-  return <span className="inline-flex items-center gap-1.5"><i className={`inline-block w-2.5 h-2.5 ${diamond ? 'rotate-45' : 'rounded-full'}`} style={{ background: c, border: ring ? '2px solid var(--color-faint)' : undefined }} />{t}</span>
+  return <span className="inline-flex items-center gap-1.5"><i className={`inline-block w-2.5 h-2.5 ${diamond ? 'rounded-[2px]' : 'rounded-full'}`} style={{ background: c, border: ring ? '2px solid var(--color-faint)' : undefined }} />{t}</span>
 }
 function Mini({ label, v, tone }: { label: string; v: string; tone?: 'ok' | 'alert' }) {
   return <div className="bg-surface border border-line rounded-md px-4 py-3"><p className="eyebrow">{label}</p><p className={`serif num text-[30px] leading-none mt-1 ${tone === 'alert' ? 'text-alert' : ''}`}>{v}</p></div>

@@ -1,10 +1,15 @@
+import { lazy, Suspense, useState } from 'react'
 import { useStore, ROLES } from '../lib/store'
-import { Card, CardHead, Badge, AnimatedNumber, Meter, levelTone, Alert, Button } from '../components/ui'
+import { Card, CardHead, Badge, AnimatedNumber, Meter, levelTone, Alert, Button, Segmented, cn } from '../components/ui'
+import { METRIC_META, type Metric } from '../lib/mapmeta'
 import { TrendChart, MassBalance } from '../components/charts'
 import { DAYS, HARI, KAPASITAS_TPA, AMBANG_90, AMBANG_110, TARGET_RESIDU, BASELINE_RESIDU, PENDUDUK, tpaLevel, KEC_INFO } from '../lib/data'
 import { nf, fmtDate } from '../lib/format'
 
+const GeoMap = lazy(() => import('../components/GeoMap'))
+
 export default function Ringkasan() {
+  const [metric, setMetric] = useState<Metric>('timbulan')
   const s = useStore()
   const { tpa, hulu, timbulan, selisih, dayIdx, day, isToday, kec } = s
   const lv = tpaLevel(tpa)
@@ -27,6 +32,38 @@ export default function Ringkasan() {
         </div>
         {!isToday && <Button onClick={() => s.setDayIdx(HARI - 1)}>Kembali ke hari ini</Button>}
       </div>
+
+
+      {/* Peta 3D: tinggi blok = nilai metrik per kecamatan, kolom TPA = tonase masuk terhadap cangkang kapasitas 450 t */}
+      <Card className="rise overflow-hidden shadow-lift">
+        <div className="relative">
+          <Suspense fallback={<div className="h-[520px] grid place-items-center text-sm text-muted bg-paper" role="status">Menyiapkan peta 3D…</div>}>
+            <GeoMap mode="ringkasan" kec={kec} stats={s.kecStats} metric={metric} tpa={tpa} height={540} />
+          </Suspense>
+          <div className="lg:absolute lg:top-3 lg:left-3 lg:w-[272px] bg-surface/95 lg:rounded-md lg:shadow-lift border-t lg:border border-line z-10">
+            <div className="px-4 pt-3 pb-2">
+              <p className="eyebrow">Tinggi blok kecamatan menunjukkan</p>
+              <div className="mt-1.5"><Segmented label="Metrik peta" value={metric} onChange={setMetric} options={(Object.keys(METRIC_META) as Metric[]).map(m => ({ v: m, l: METRIC_META[m].label }))} /></div>
+            </div>
+            <ul className="px-2 pb-2">
+              {[...s.kecStats].sort((a, b) => b[metric] - a[metric]).map(k => {
+                const max = Math.max(...s.kecStats.map(x => x[metric]))
+                const on = kec === k.kec
+                return (
+                  <li key={k.kec}>
+                    <button onClick={() => s.setKec(on ? 'Semua' : k.kec)} aria-pressed={on}
+                      className={cn('w-full text-left rounded-sm px-2 py-1.5 transition-colors hover:bg-wash', on && 'bg-brand-soft')}>
+                      <span className="flex items-baseline justify-between text-[13px]"><span className="font-medium">{k.kec}</span><span className="num">{nf(k[metric], metric === 'residu' ? 0 : 1)} {METRIC_META[metric].unit}</span></span>
+                      <span className="block h-1.5 mt-1 rounded-full bg-wash overflow-hidden"><span className="block h-full rounded-full bg-leaf transition-[width] duration-500" style={{ width: `${(k[metric] / max) * 100}%` }} /></span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="px-4 pb-3 text-[11px] text-faint leading-snug">Kolom di TPA Supit Urang: tinggi = tonase masuk hari ini, cangkang putih = kapasitas rancang 450 t. Alokasi per kecamatan adalah simulasi.</p>
+          </div>
+        </div>
+      </Card>
 
       {/* KPI */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -155,7 +192,7 @@ function Kpi({ eyebrow, unit, value, dec, badge, foot, accent }: {
 }) {
   const bar = accent === 'kritis' ? 'bg-crit' : accent === 'lampaui' ? 'bg-alert' : accent === 'siaga' ? 'bg-warn' : null
   return (
-    <Card className="rise relative overflow-hidden">
+    <Card tilt className="rise relative overflow-hidden">
       {bar && <span aria-hidden className={`absolute left-0 top-0 h-full w-[3px] ${bar}`} />}
       <div className="px-5 pt-4 pb-4">
         <div className="flex items-center justify-between gap-2 min-h-6">

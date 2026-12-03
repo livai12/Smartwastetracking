@@ -1,4 +1,5 @@
 import { mulberry32 } from './format'
+import { POS, type LngLat } from './geo'
 
 /* ------------------------------------------------------------------ */
 /* Konstanta yang bersumber dari proposal (Bab 1-5) dan workbook Modul */
@@ -19,12 +20,12 @@ export type Kec = 'Kedungkandang' | 'Sukun' | 'Klojen' | 'Blimbing' | 'Lowokwaru
 export const KECS: Kec[] = ['Kedungkandang', 'Sukun', 'Klojen', 'Blimbing', 'Lowokwaru']
 
 /** Kepadatan: BPS KDA 2026 (hal. 55). Lowokwaru belum tercatat di workbook. Share = alokasi simulasi. */
-export const KEC_INFO: Record<Kec, { density: number | null; share: number; poly: string; label: [number, number] }> = {
-  Lowokwaru: { density: null, share: 0.24, poly: '60,80 250,50 300,150 260,235 90,205', label: [135, 108] },
-  Blimbing: { density: 10848, share: 0.21, poly: '250,50 420,70 450,180 340,250 300,150', label: [375, 128] },
-  Klojen: { density: 11406, share: 0.12, poly: '300,150 340,250 300,310 230,290 260,235', label: [282, 296] },
-  Kedungkandang: { density: 5499, share: 0.22, poly: '450,180 540,260 520,420 380,470 310,360 300,310 340,250', label: [430, 340] },
-  Sukun: { density: 9943, share: 0.21, poly: '90,205 260,235 230,290 300,310 310,360 380,470 250,475 110,420 60,300', label: [150, 352] },
+export const KEC_INFO: Record<Kec, { density: number | null; share: number }> = {
+  Lowokwaru: { density: null, share: 0.24 },
+  Blimbing: { density: 10848, share: 0.21 },
+  Klojen: { density: 11406, share: 0.12 },
+  Kedungkandang: { density: 5499, share: 0.22 },
+  Sukun: { density: 9943, share: 0.21 },
 }
 
 /* ------------------------------ Master TPS ------------------------------ */
@@ -214,8 +215,8 @@ export interface Device {
   kec: Kec
   type: 'LDDS75' | 'LCC01-LB'
   tpsId?: string
-  x: number
-  y: number
+  lng: number
+  lat: number
   fill: number // %
   battV: number
   rssi: number
@@ -226,61 +227,65 @@ export interface Device {
   weights?: { organik: number; anorganik: number; residu: number } // kg hari ini
 }
 export const GATEWAYS = [
-  { id: 'GW-01', model: 'LPS8N (indoor)', name: 'Gedung tinggi pusat kota', x: 262, y: 190, kec: 'Klojen' as Kec },
-  { id: 'GW-02', model: 'DLOS8N (outdoor)', name: 'Menara area Sukun', x: 215, y: 296, kec: 'Sukun' as Kec },
+  { id: 'GW-01', model: 'LPS8N (indoor)', name: 'Gedung tinggi pusat kota', lng: POS['Alun-alun'][0], lat: POS['Alun-alun'][1], kec: 'Klojen' as Kec },
+  { id: 'GW-02', model: 'DLOS8N (outdoor)', name: 'Menara area Sukun', lng: POS['Sukun'][0], lat: POS['Sukun'][1], kec: 'Sukun' as Kec },
 ]
-export const TPA_POS = { x: 175, y: 425 }
+export const TPA_POS = { lng: POS['TPA'][0], lat: POS['TPA'][1] }
+export const kmBetween = (aLng: number, aLat: number, bLng: number, bLat: number) => {
+  const r = Math.PI / 180, dx = (bLng - aLng) * r * Math.cos(((aLat + bLat) / 2) * r), dy = (bLat - aLat) * r
+  return Math.hypot(dx, dy) * 6371
+}
 
 export const DIST_KOSONG = 140 // cm, hasil kalibrasi kosong
 export const DIST_PENUH = 30 // cm, hasil kalibrasi penuh (di atas zona buta 28 cm)
 export const distFromFill = (fill: number) => DIST_KOSONG - (fill / 100) * (DIST_KOSONG - DIST_PENUH)
 export const sensorErr = (dCm: number) => 1 + 0.003 * dCm
 
-const PILOT: { n: string; kec: Kec; x: number; y: number; fill: number; batt: number; ageMin: number }[] = [
-  { n: 'Pasar Besar', kec: 'Klojen', x: 306, y: 212, fill: 62, batt: 3.58, ageMin: 7 },
-  { n: 'Oro-oro Dowo', kec: 'Klojen', x: 262, y: 262, fill: 41, batt: 3.61, ageMin: 15 },
-  { n: 'Dinoyo', kec: 'Lowokwaru', x: 150, y: 150, fill: 58, batt: 3.55, ageMin: 3 },
-  { n: 'Sumbersari', kec: 'Lowokwaru', x: 215, y: 110, fill: 83, batt: 3.49, ageMin: 11 },
-  { n: 'Arjosari', kec: 'Blimbing', x: 322, y: 90, fill: 35, batt: 3.6, ageMin: 9 },
-  { n: 'Bunulrejo', kec: 'Blimbing', x: 405, y: 190, fill: 29, batt: 3.22, ageMin: 5 },
-  { n: 'Gadang', kec: 'Sukun', x: 250, y: 345, fill: 86, batt: 3.52, ageMin: 14 },
-  { n: 'Bandulan', kec: 'Sukun', x: 130, y: 300, fill: 47, batt: 3.57, ageMin: 2 },
-  { n: 'Sawojajar', kec: 'Kedungkandang', x: 440, y: 290, fill: 68, batt: 3.59, ageMin: 18 },
-  { n: 'Buring', kec: 'Kedungkandang', x: 450, y: 395, fill: 52, batt: 3.5, ageMin: 27 * 60 },
+const PILOT: { n: string; kec: Kec; ll: LngLat; fill: number; batt: number; ageMin: number }[] = [
+  { n: 'Pasar Besar', kec: 'Klojen', ll: POS['Pasar Besar'], fill: 62, batt: 3.58, ageMin: 7 },
+  { n: 'Oro-oro Dowo', kec: 'Klojen', ll: POS['Oro-oro Dowo'], fill: 41, batt: 3.61, ageMin: 15 },
+  { n: 'Dinoyo', kec: 'Lowokwaru', ll: POS['Dinoyo'], fill: 58, batt: 3.55, ageMin: 3 },
+  { n: 'Sumbersari', kec: 'Lowokwaru', ll: POS['Sumbersari'], fill: 83, batt: 3.49, ageMin: 11 },
+  { n: 'Arjosari', kec: 'Blimbing', ll: POS['Arjosari'], fill: 35, batt: 3.6, ageMin: 9 },
+  { n: 'Bunulrejo', kec: 'Blimbing', ll: POS['Bunulrejo'], fill: 29, batt: 3.22, ageMin: 5 },
+  { n: 'Gadang', kec: 'Sukun', ll: POS['Gadang'], fill: 86, batt: 3.52, ageMin: 14 },
+  { n: 'Bandulan', kec: 'Sukun', ll: POS['Bandulan'], fill: 47, batt: 3.57, ageMin: 2 },
+  { n: 'Sawojajar', kec: 'Kedungkandang', ll: POS['Sawojajar'], fill: 68, batt: 3.59, ageMin: 18 },
+  { n: 'Buring', kec: 'Kedungkandang', ll: POS['Buring'], fill: 52, batt: 3.5, ageMin: 27 * 60 },
 ]
-const FASILITAS: { n: string; kec: Kec; x: number; y: number; w: [number, number, number] }[] = [
-  { n: 'TPS3R Sampel Lowokwaru', kec: 'Lowokwaru', x: 110, y: 190, w: [1420, 610, 780] },
-  { n: 'TPS3R Sampel Kedungkandang', kec: 'Kedungkandang', x: 400, y: 255, w: [1180, 740, 520] },
-  { n: 'PDU Sampel Sukun', kec: 'Sukun', x: 160, y: 245, w: [2210, 380, 940] },
+const FASILITAS: { n: string; kec: Kec; ll: LngLat; w: [number, number, number] }[] = [
+  { n: 'TPS3R Sampel Lowokwaru', kec: 'Lowokwaru', ll: POS['Merjosari'], w: [1420, 610, 780] },
+  { n: 'TPS3R Sampel Kedungkandang', kec: 'Kedungkandang', ll: POS['Madyopuro'], w: [1180, 740, 520] },
+  { n: 'PDU Sampel Sukun', kec: 'Sukun', ll: POS['Tanjungrejo'], w: [2210, 380, 940] },
 ]
 export function seedDevices(now: number): Device[] {
   const r = mulberry32(777)
   const hex = () => Array.from({ length: 10 }, () => Math.floor(r() * 16).toString(16)).join('').toUpperCase()
-  const link = (x: number, y: number) => {
-    const d1 = Math.hypot(x - GATEWAYS[0].x, y - GATEWAYS[0].y)
-    const d2 = Math.hypot(x - GATEWAYS[1].x, y - GATEWAYS[1].y)
+  const link = ([lng, lat]: LngLat) => {
+    const d1 = kmBetween(lng, lat, GATEWAYS[0].lng, GATEWAYS[0].lat)
+    const d2 = kmBetween(lng, lat, GATEWAYS[1].lng, GATEWAYS[1].lat)
     const gw = d1 <= d2 ? GATEWAYS[0].id : GATEWAYS[1].id
     const d = Math.min(d1, d2)
-    const rssi = Math.round(-62 - d * 0.22 - r() * 5)
-    const snr = Math.round((9 - d * 0.045 + (r() - 0.5) * 3) * 10) / 10
+    const rssi = Math.round(-68 - d * 5.5 - r() * 5)
+    const snr = Math.round((9 - d * 1.1 + (r() - 0.5) * 3) * 10) / 10
     return { gw: gw as 'GW-01' | 'GW-02', rssi, snr }
   }
   const pilotTps = TPS_LIST.filter(t => PILOT.some(p => t.name === `TPS ${p.n}` && p.kec === t.kec))
   const devs: Device[] = PILOT.map((p, i) => {
-    const l = link(p.x, p.y)
+    const l = link(p.ll)
     const tps = pilotTps.find(t => t.name === `TPS ${p.n}`)
     return {
       id: `LDDS75-${String(i + 1).padStart(2, '0')}`, devEui: `A84041${hex()}`.slice(0, 16),
       name: `TPS ${p.n}`, kec: p.kec, type: 'LDDS75' as const, tpsId: tps?.id,
-      x: p.x, y: p.y, fill: p.fill, battV: p.batt, rssi: p.ageMin > 1440 ? -119 : l.rssi, snr: p.ageMin > 1440 ? -14.5 : l.snr,
+      lng: p.ll[0], lat: p.ll[1], fill: p.fill, battV: p.batt, rssi: p.ageMin > 1440 ? -119 : l.rssi, snr: p.ageMin > 1440 ? -14.5 : l.snr,
       lastSeenAt: now - p.ageMin * 60000, intervalMin: 20, gw: l.gw,
     }
   })
   FASILITAS.forEach((f, i) => {
-    const l = link(f.x, f.y)
+    const l = link(f.ll)
     devs.push({
       id: `LCC01-${String(i + 1).padStart(2, '0')}`, devEui: `A84041${hex()}`.slice(0, 16),
-      name: f.n, kec: f.kec, type: 'LCC01-LB', x: f.x, y: f.y, fill: 0, battV: 3.6 - r() * 0.08,
+      name: f.n, kec: f.kec, type: 'LCC01-LB', lng: f.ll[0], lat: f.ll[1], fill: 0, battV: 3.6 - r() * 0.08,
       rssi: l.rssi, snr: l.snr, lastSeenAt: now - (4 + i * 6) * 60000, intervalMin: 15, gw: l.gw,
       weights: { organik: f.w[0], anorganik: f.w[1], residu: f.w[2] },
     })

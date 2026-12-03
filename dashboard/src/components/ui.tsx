@@ -4,8 +4,17 @@ import type { Level } from '../lib/data'
 
 export const cn = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
 
-export function Card({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
-  return <section id={id} className={cn('bg-surface border border-line rounded-md min-w-0', className)}>{children}</section>
+export function Card({ children, className, id, tilt }: { children: ReactNode; className?: string; id?: string; tilt?: boolean }) {
+  const move = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse') return
+    const r = e.currentTarget.getBoundingClientRect()
+    const px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5
+    e.currentTarget.style.setProperty('--ry', `${(px * 7).toFixed(2)}deg`)
+    e.currentTarget.style.setProperty('--rx', `${(-py * 7).toFixed(2)}deg`)
+  }
+  const leave = (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.setProperty('--ry', '0deg'); e.currentTarget.style.setProperty('--rx', '0deg') }
+  return <section id={id} onPointerMove={tilt ? move : undefined} onPointerLeave={tilt ? leave : undefined}
+    className={cn('bg-surface border border-line rounded-md min-w-0', tilt && 'tilt shadow-lift hover:border-line-strong', className)}>{children}</section>
 }
 
 export function CardHead({ eyebrow, title, aside }: { eyebrow?: string; title: ReactNode; aside?: ReactNode }) {
@@ -54,7 +63,7 @@ export function Button({ variant = 'default', className, ...p }: ButtonHTMLAttri
       {...p}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 rounded-sm px-3 h-8 text-[13px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
-        variant === 'primary' && 'bg-brand text-white hover:bg-[#094a3b]',
+        variant === 'primary' && 'bg-brand text-white hover:bg-[#0d6b3b]',
         variant === 'default' && 'bg-surface border border-line-strong text-ink hover:bg-wash',
         variant === 'ghost' && 'text-muted hover:text-ink hover:bg-wash',
         className,

@@ -1,7 +1,7 @@
 # Smart Waste Tracking · Dashboard PoC Kota Malang (Kelompok 19)
 
 Prototipe web untuk proposal *Smart Waste Tracking: Digitalisasi Pemantauan Aliran Sampah Kota Malang*.
-Stack: Vite, React 19, TypeScript, Tailwind CSS 4. Tanpa layanan eksternal, seluruh data adalah simulasi deterministik.
+Stack: Vite, React 19, TypeScript, Tailwind CSS 4, MapLibre GL. Peta 3D memakai tile OpenStreetMap (OpenFreeMap) dan elevasi AWS Terrain Tiles tanpa API key, jadi butuh koneksi internet saat dijalankan. Data tonase, sensor, dan ritasi adalah simulasi deterministik.
 
 ```bash
 npm install
@@ -13,8 +13,8 @@ npm run build && npm run preview   # versi produksi
 
 | Tab | Isi | Kebutuhan proposal |
 |---|---|---|
-| 01 Ringkasan Eksekutif | KPI, tren 30 hari dengan ambang 90/100/110%, diagram neraca massa, tabel kecamatan, catatan angka antar-sumber | FR4, FR5 |
-| 02 Peta & Telemetri | Peta skematik 5 kecamatan, 10 sensor LDDS75, 3 node LCC01-LB, 2 gateway, kesehatan perangkat, simulasi uplink | FR1, FR2, NF2-NF4 |
+| 01 Ringkasan Eksekutif | Peta 3D kecamatan dan kolom TPA, KPI, tren 30 hari dengan ambang 90/100/110%, diagram neraca massa, tabel kecamatan, catatan angka antar-sumber | FR4, FR5 |
+| 02 Peta & Telemetri | Peta 3D nyata Kota Malang (kolom sensor, cakupan gateway), 10 sensor LDDS75, 3 node LCC01-LB, 2 gateway, kesehatan perangkat, simulasi uplink | FR1, FR2, NF2-NF4 |
 | 03 Rekonsiliasi | Tabel D3 vs D4, selisih tak terlacak, input manual operator, ekspor JSON agregat | FR3, FR4 |
 | 04 Lapangan & Portal Warga | Simulator ponsel petugas (QR, offline, sinkron), form kader, portal poin ID anonim | FR6, FR7 |
 | 05 Rancangan | Arsitektur 4 lapis, DFD level 1, AHP/WDM interaktif, jejak kebutuhan, risiko, Mendelow, peran, jadwal | Bab 5 dan 7 |

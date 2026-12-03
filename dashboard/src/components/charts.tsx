@@ -1,9 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { nf, fmtDate } from '../lib/format'
-import {
-  AMBANG_110, AMBANG_90, KAPASITAS_TPA, KECS, KEC_INFO, GATEWAYS, TPA_POS, STALE_MIN, deviceAlerts,
-  type Device, type Kec,
-} from '../lib/data'
+import { AMBANG_110, AMBANG_90, KAPASITAS_TPA, type Kec } from '../lib/data'
 
 /* ------------------------------ Tren 30 hari ------------------------------ */
 export function TrendChart({ values, dates, selected, onSelect }: { values: number[]; dates: Date[]; selected: number; onSelect: (i: number) => void }) {
@@ -27,7 +24,7 @@ export function TrendChart({ values, dates, selected, onSelect }: { values: numb
     { v: AMBANG_90, c: 'var(--color-warn)', d: '5 4', t: 'Siaga 90% · 405' },
   ]
   return (
-    <div tabIndex={0} role="group" aria-label="Grafik tren 30 hari (geser untuk melihat seluruhnya)" className="overflow-x-auto"><svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] h-auto select-none" role="img"
+    <div tabIndex={0} role="group" aria-label="Grafik tren 30 hari (geser untuk melihat seluruhnya)" className="overflow-x-auto"><svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[700px] h-auto select-none" role="img"
       aria-label="Grafik tonase harian masuk TPA Supit Urang selama 30 hari terhadap ambang kapasitas 450 ton per hari"
       onMouseMove={onMove} onMouseLeave={() => setHover(null)} onClick={() => hover != null && onSelect(hover)}>
       {[400, 440, 480, 520].map(g => (
@@ -121,7 +118,7 @@ export function MassBalance({ kecs, tpa, hulu, highlight }: MbProps) {
   })
 
   return (
-    <div tabIndex={0} role="group" aria-label="Diagram neraca massa (geser untuk melihat seluruhnya)" className="overflow-x-auto"><svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] h-auto" role="img"
+    <div tabIndex={0} role="group" aria-label="Diagram neraca massa (geser untuk melihat seluruhnya)" className="overflow-x-auto"><svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[860px] h-auto" role="img"
       aria-label={`Diagram neraca massa: timbulan ${nf(total, 2)} ton per hari, reduksi hulu ${nf(hulu, 1)} ton, masuk TPA ${nf(tpa, 1)} ton, selisih ${nf(selisih, 1)} ton`}>
       <defs>
         <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -172,78 +169,3 @@ export function MassBalance({ kecs, tpa, hulu, highlight }: MbProps) {
 }
 
 /* ------------------------------ Peta kecamatan ------------------------------ */
-export function KecMap({ devices, kec, selected, onSelect, now, coverage }: {
-  devices: Device[]; kec: Kec | 'Semua'; selected: string | null; onSelect: (id: string | null) => void; now: number; coverage: boolean
-}) {
-  const sel = devices.find(d => d.id === selected)
-  const col = (d: Device) => {
-    const age = (now - d.lastSeenAt) / 60000
-    if (age > STALE_MIN) return { f: '#fff', s: 'var(--color-faint)' }
-    if (d.type === 'LCC01-LB') return { f: 'var(--color-brand)', s: 'var(--color-brand)' }
-    if (d.fill >= 80) return { f: 'var(--color-alert)', s: 'var(--color-alert)' }
-    if (d.fill >= 60) return { f: 'var(--color-warn)', s: 'var(--color-warn)' }
-    return { f: 'var(--color-ok)', s: 'var(--color-ok)' }
-  }
-  return (
-    <svg viewBox="0 0 600 510" className="w-full h-auto" role="group" aria-label="Peta skematik Kota Malang dengan titik sensor, gateway, dan TPA Supit Urang">
-      <defs>
-        <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="var(--color-line)" strokeWidth="0.5" /></pattern>
-      </defs>
-      <rect width="600" height="510" fill="url(#grid)" opacity="0.7" />
-      {KECS.map(k => {
-        const on = kec === 'Semua' || kec === k
-        const info = KEC_INFO[k]
-        return (
-          <g key={k} opacity={on ? 1 : 0.4}>
-            <polygon points={info.poly} fill={kec === k ? 'var(--color-brand-soft)' : '#fff'} stroke="var(--color-line-strong)" strokeWidth="1.5" strokeLinejoin="round" />
-            <text x={info.label[0]} y={info.label[1]} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--color-ink)" style={{ letterSpacing: '0.04em' }}>{k.toUpperCase()}</text>
-            <text x={info.label[0]} y={info.label[1] + 14} textAnchor="middle" fontSize="10.5" fill="var(--color-faint)" className="num">{info.density ? `${nf(info.density)} jiwa/km²` : 'kepadatan: belum dicatat'}</text>
-          </g>
-        )
-      })}
-      {coverage && GATEWAYS.map(g => (
-        <circle key={g.id} cx={g.x} cy={g.y} r="120" fill="var(--color-brand)" opacity="0.04" stroke="var(--color-brand)" strokeDasharray="4 4" strokeWidth="1" />
-      ))}
-      {sel && (() => {
-        const g = GATEWAYS.find(x => x.id === sel.gw)!
-        return <line x1={sel.x} y1={sel.y} x2={g.x} y2={g.y} stroke="var(--color-ink)" strokeDasharray="3 3" strokeWidth="1" />
-      })()}
-      {/* TPA */}
-      <g transform={`translate(${TPA_POS.x},${TPA_POS.y})`}>
-        <path d="M0,-11 L11,9 L-11,9 Z" fill="var(--color-ink)" />
-        <text x="16" y="-2" fontSize="11.5" fontWeight="600">TPA Supit Urang</text>
-        <text x="16" y="11" fontSize="10.5" fill="var(--color-faint)">Kel. Mulyorejo · jembatan timbang</text>
-      </g>
-      {GATEWAYS.map(g => (
-        <g key={g.id} transform={`translate(${g.x},${g.y})`}>
-          <rect x="-9" y="-9" width="18" height="18" fill="none" stroke="var(--color-brand)" strokeWidth="1.5" className="pulse-ring" />
-          <rect x="-7" y="-7" width="14" height="14" fill="var(--color-brand)" />
-          <text x="0" y="-13" textAnchor="middle" fontSize="10.5" fontWeight="600" fill="var(--color-brand)">{g.id}</text>
-        </g>
-      ))}
-      {devices.map(d => {
-        const c = col(d)
-        const dim = kec !== 'Semua' && d.kec !== kec
-        const al = deviceAlerts(d, now).length > 0
-        return (
-          <g key={d.id} transform={`translate(${d.x},${d.y})`} opacity={dim ? 0.25 : 1} style={{ cursor: 'pointer' }}
-            onClick={e => { e.stopPropagation(); onSelect(selected === d.id ? null : d.id) }} role="button" tabIndex={0}
-            aria-label={`${d.name}, ${d.type === 'LDDS75' ? `isi ${Math.round(d.fill)} persen` : 'node timbang'}`}
-            onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && onSelect(selected === d.id ? null : d.id)}>
-            {selected === d.id && <circle r="13" fill="none" stroke="var(--color-ink)" strokeWidth="1.5" />}
-            {d.type === 'LDDS75'
-              ? <circle r="7" fill={c.f} stroke={c.s} strokeWidth="2" />
-              : <rect x="-6.5" y="-6.5" width="13" height="13" transform="rotate(45)" fill={c.f} stroke={c.s} strokeWidth="2" />}
-            {al && <circle cx="8" cy="-8" r="4" fill="var(--color-crit)" stroke="#fff" strokeWidth="1.5" />}
-            {d.type === 'LDDS75' && (selected === d.id || d.fill >= 80) && (
-              <text x="11" y="4" fontSize="10.5" fontWeight="600" className="num" paintOrder="stroke" stroke="#fff" strokeWidth="3">{Math.round(d.fill)}%</text>
-            )}
-          </g>
-        )
-      })}
-      <g transform="translate(14,484)" fontSize="10.5" fill="var(--color-faint)">
-        <text>Peta skematik, bukan skala geografis. Posisi titik pilot adalah asumsi (Bab 4.2.1).</text>
-      </g>
-    </svg>
-  )
-}

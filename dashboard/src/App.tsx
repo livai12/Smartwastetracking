@@ -23,7 +23,7 @@ export default function App() {
   const showDate = s.tab === 'ringkasan' || s.tab === 'rekonsiliasi'
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="bg-surface border-b border-line sticky top-0 z-40 no-print">
+      <header className="bg-surface/90 backdrop-blur border-b border-line sticky top-0 z-40 no-print">
         <div className="flex h-1.5" role="img" aria-label={`Pita neraca massa hari ini: reduksi hulu ${nf(s.hulu,1)} ton, masuk TPA ${nf(s.tpa,1)} ton, selisih tak terlacak ${nf(Math.max(s.selisih,0),1)} ton`}>
           <span className="bg-brand" style={{ flexGrow: s.hulu }} />
           <span className="bg-alert" style={{ flexGrow: s.tpa }} />
@@ -33,11 +33,11 @@ export default function App() {
         <div className="max-w-[1480px] mx-auto px-5 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pt-3 pb-2">
             <div className="flex items-center gap-3 min-w-0">
-              <span className="grid place-items-center w-9 h-9 bg-brand text-white shrink-0" aria-hidden>
+              <span className="grid place-items-center w-9 h-9 bg-leaf text-ink rounded-sm shrink-0" aria-hidden>
                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 16h14M5 16V8h10v8M8 8V4h4v4M8 12h4" /></svg>
               </span>
               <div className="min-w-0">
-                <h1 className="serif text-[22px] leading-none font-semibold tracking-tight">Smart Waste Tracking</h1>
+                <h1 className="serif text-[19px] sm:text-[22px] leading-none font-semibold tracking-tight whitespace-nowrap">Smart Waste Tracking</h1>
                 <p className="text-[11.5px] text-muted mt-1 truncate">Pemantauan neraca massa sampah hulu–hilir · Kota Malang · Kelompok 19</p>
               </div>
               <Badge tone="warn" className="hidden md:inline-flex ml-2">PoC akademik · data simulasi</Badge>
