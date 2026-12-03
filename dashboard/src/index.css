@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-serif: "Newsreader", Georgia, serif;
+
+  --color-paper: #f6f3ec;
+  --color-surface: #ffffff;
+  --color-line: #e2ddd0;
+  --color-line-strong: #cdc6b5;
+  --color-ink: #1c1b17;
+  --color-muted: #4d4a40;
+  --color-faint: #645f52;
+  --color-wash: #efebe0;
+
+  --color-brand: #0b5d4b;
+  --color-brand-soft: #e6f1ee;
+
+  --color-ok: #166534;
+  --color-ok-soft: #e8f3ec;
+  --color-warn: #854d0e;
+  --color-warn-soft: #fbf3dc;
+  --color-alert: #a8350a;
+  --color-alert-soft: #fbebe3;
+  --color-crit: #991b1b;
+  --color-crit-soft: #f8e5e5;
+  --color-info: #3d3a31;
+}
+
+html { background: var(--color-paper); }
+body {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+.serif { font-family: var(--font-serif); }
+.eyebrow {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--color-faint);
+}
+button, a[href], summary, select, label[for], [role="button"], [role="tab"], [role="radio"], [role="switch"], input[type="checkbox"], input[type="radio"] { cursor: pointer; }
+button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+::selection { background: var(--color-brand); color: #fff; }
+
+@keyframes pulse-ring {
+  0% { transform: scale(0.6); opacity: 0.55; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.pulse-ring { transform-box: fill-box; transform-origin: center; animation: pulse-ring 2.2s ease-out 3; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise 0.35s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ring, .rise { animation: none; }
+}
+@media print { .no-print { display: none !important; } }
+
+.pita-selisih { background-image: repeating-linear-gradient(135deg, var(--color-warn) 0 2px, transparent 2px 5px); }
