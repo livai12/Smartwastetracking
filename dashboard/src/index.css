@@ -71,6 +71,9 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 .geo-pin.is-ok { background: #178a52; } .geo-pin.is-mid { background: #b7791f; } .geo-pin.is-full { background: #c2410c; }
 .geo-pin.is-stale { background: #fff; border-color: #6b7f72; }
 .geo-pin.has-alert::before { content: ""; position: absolute; right: -6px; top: -6px; width: 9px; height: 9px; border-radius: 9999px; background: #9f1d1d; border: 1.5px solid #fff; }
+/* dekat: penanda disembunyikan agar miniatur TPS terlihat; tetap bisa difokus keyboard dan muncul saat fokus */
+.geo-pin.pin-dev.is-near { opacity: 0 !important; } /* MapLibre menulis opacity inline */
+.geo-pin.pin-dev.is-near:focus-visible { opacity: 1 !important; }
 .geo-pin.is-active { outline: 3px solid var(--color-ink); outline-offset: 2px; }
 /* node timbang: persegi hijau; gateway: persegi gelap */
 .geo-pin.pin-fac { border-radius: 3px; background: var(--color-brand); width: 15px; height: 15px; }

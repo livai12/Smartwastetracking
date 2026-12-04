@@ -98,6 +98,75 @@ function truckPolys(pos: Pos, S: number, color: string, id: string) {
     poly(rect(split, 0.5 * L), { id, k: 'kabin', c: C.ink, h: 2.3 * S }),
   ]
 }
+/* ---------------------------- Miniatur TPS 3D ---------------------------- */
+/** Pada zoom kota model dibesarkan agar tetap terbaca (lebar sekitar 90 px). Mulai zoom ~19,5 ia mengecil ke 1,6x ukuran nyata. */
+const TPS_MIN_ZOOM = 14.2
+const NEAR_K = 3 // skala model saat kamera cukup dekat untuk melihat detail TPS
+const kForZoom = (z: number) => {
+  const mpp = (156543.03 * Math.cos((TPA_POS.lat * Math.PI) / 180)) / Math.pow(2, z)
+  return Math.round(Math.min(40, Math.max(1.6, (90 * mpp) / 12)) * 10) / 10
+}
+const hash01 = (str: string) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) } return ((h >>> 0) % 1000) / 1000 }
+
+/**
+ * Satu TPS dalam meter lokal (x timur, y utara, sisi terbuka menghadap selatan), diskalakan K:
+ * pelataran, dinding dua warna, atap separuh belakang, tiga tong pilah, kontainer arm-roll berongga berisi
+ * timbunan setinggi level sensor, tiang dengan kepala sensor ultrasonik dan sinarnya.
+ */
+function tpsModel(d: { id: string; name: string; lng: number; lat: number; fill: number }, K: number, level: string, dim: boolean, stale: boolean, tip: string) {
+  const kx = 1 / (111320 * Math.cos((d.lat * Math.PI) / 180)), ky = 1 / 110574
+  const P = (x: number, y: number): [number, number] => [d.lng + x * K * kx, d.lat + y * K * ky]
+  const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1), P(x0, y0)]
+  const out: unknown[] = []
+  const box = (k: string, x0: number, y0: number, x1: number, y1: number, b: number, h: number, c: string, hole?: [number, number, number, number]) => {
+    const ring = rect(x0, y0, x1, y1)
+    const rings = hole ? [ring, rect(hole[0], hole[1], hole[2], hole[3]).reverse()] : [ring]
+    out.push({ type: 'Feature', properties: { id: d.id, k, c: dim ? C.mute : c, b: b * K, h: h * K, tip }, geometry: { type: 'Polygon', coordinates: rings } })
+  }
+  const WALL = 3.0, RIM = 2.0
+  box('apron', -8, -10, 8, -4.2, 0, 0.08, '#b9c5bd')
+  box('slab', -6.6, -4.6, 6.6, 4.6, 0, 0.25, '#cfd8d2')
+  // dinding belakang, kiri, kanan: bagian bawah gelap, atas terang
+  for (const [x0, y0, x1, y1] of [[-6, 3.6, 6, 4], [-6, -4, -5.6, 4], [5.6, -4, 6, 4]] as const) {
+    box('wall', x0, y0, x1, y1, 0.25, 1.1, '#8fa398')
+    box('wall', x0, y0, x1, y1, 1.1, WALL, '#f3f1ea')
+  }
+  // tong pilah di bawah atap: organik, anorganik, residu
+  ;[[-3, '#2fae6e'], [0, '#d9a21b'], [3, '#6b7d73']].forEach(([cx, col]) => {
+    box('bin', (cx as number) - 0.45, 1.9, (cx as number) + 0.45, 2.8, 0.25, 1.1, col as string)
+    box('bin', (cx as number) - 0.5, 1.85, (cx as number) + 0.5, 2.85, 1.1, 1.25, '#2b3a31')
+  })
+  box('roof', -6.4, 0.6, 6.4, 4.4, WALL, 3.3, dim ? C.mute : C.deep)
+  box('post', -6.15, 0.65, -5.85, 0.95, 0.25, WALL, '#8fa398')
+  box('post', 5.85, 0.65, 6.15, 0.95, 0.25, WALL, '#8fa398')
+  // kontainer arm-roll (berongga) dan timbunan di dalamnya
+  const ix0 = -3.8, ix1 = 3.8, iy0 = -3.2, iy1 = -0.8
+  box('container', -4.2, -3.6, 4.2, -0.4, 0.25, RIM + 0.25, '#3b6f8c', [ix0, iy0, ix1, iy1])
+  box('container', -4.2, -3.6, 4.2, -3.5, RIM + 0.25, RIM + 0.4, '#2c5670')
+  const fillH = 0.2 + (Math.max(0, Math.min(100, d.fill)) / 100) * 1.55
+  const wc = stale ? C.mute : level
+  const cols = 6, rows = 2, cw = (ix1 - ix0) / cols, rh = (iy1 - iy0) / rows
+  let surface = 0
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const jitter = (hash01(`${d.id}${i}${j}`) - 0.5) * 0.28
+    const h = Math.max(0.15, Math.min(RIM - 0.05, fillH + jitter))
+    surface = Math.max(surface, h)
+    box('waste', ix0 + i * cw, iy0 + j * rh, ix0 + (i + 1) * cw, iy0 + (j + 1) * rh, 0.25, 0.25 + h, wc)
+  }
+  // tiang sensor, lengan, kepala ultrasonik, lampu status, dan sinar ukur
+  box('pole', 4.45, -2.15, 4.75, -1.85, 0.25, 3.7, '#33433a')
+  box('arm', 0, -2.07, 4.6, -1.93, 3.4, 3.55, '#33433a')
+  box('head', -0.3, -2.3, 0.3, -1.7, 2.9, 3.55, C.ink)
+  box('led', -0.12, -2.12, 0.12, -1.88, 3.55, 3.7, stale ? C.mute : level)
+  if (!stale && !dim) {
+    const top = 2.9, bot = 0.25 + surface
+    for (let t = 0; t < 3; t++) {
+      const a = top - ((top - bot) * t) / 3, b = top - ((top - bot) * (t + 1)) / 3, w = 0.18 + t * 0.5
+      out.push({ type: 'Feature', properties: { id: d.id, k: 'beam', c: '#8fe3b4', b: b * K, h: a * K, tip }, geometry: { type: 'Polygon', coordinates: [rect(-w, -2 - w, w, -2 + w)] } })
+    }
+  }
+  return out
+}
 const PHASE_LABEL = { jalan: 'Menuju TPA, bermuatan', timbang: 'Ditimbang di jembatan timbang', bongkar: 'Membongkar di TPA', kembali: 'Kembali ke TPS, kosong' } as const
 
 
@@ -109,6 +178,7 @@ export default function GeoMap(p: Props) {
   const popup = useRef<Popup | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [ready, setReady] = useState(false)
+  const [zk, setZk] = useState(() => kForZoom(11))
   const [flat, setFlat] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [metric, setMetric] = useState<Metric>('timbulan')
@@ -208,8 +278,12 @@ export default function GeoMap(p: Props) {
       map.addLayer({ id: 'tpa-shell', type: 'fill-extrusion', source: 'tpa', filter: ['==', ['get', 'k'], 'shell'], paint: { 'fill-extrusion-color': '#ffffff', 'fill-extrusion-opacity': 0.35, 'fill-extrusion-height': ['get', 'h'] } })
       map.addLayer({ id: 'tpa-col', type: 'fill-extrusion', source: 'tpa', filter: ['==', ['get', 'k'], 'col'], paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 0.95, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': true } })
 
+      map.addSource('tps', { type: 'geojson', data: fc([]) })
+      map.addLayer({ id: 'tps-solid', type: 'fill-extrusion', source: 'tps', minzoom: TPS_MIN_ZOOM, filter: ['!=', ['get', 'k'], 'beam'], paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true } })
+      map.addLayer({ id: 'tps-beam', type: 'fill-extrusion', source: 'tps', minzoom: TPS_MIN_ZOOM, filter: ['==', ['get', 'k'], 'beam'], paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.28, 'fill-extrusion-vertical-gradient': false } })
+
       map.addSource('sens', { type: 'geojson', data: fc([]) })
-      map.addLayer({ id: 'sens-col', type: 'fill-extrusion', source: 'sens', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 0.95, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': true } })
+      map.addLayer({ id: 'sens-col', type: 'fill-extrusion', source: 'sens', maxzoom: TPS_MIN_ZOOM, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 0.95, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': true } })
 
       map.addSource('trk', { type: 'geojson', data: fc([]) })
       map.addLayer({ id: 'trk', type: 'fill-extrusion', source: 'trk', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-opacity': 1, 'fill-extrusion-height': ['get', 'h'] } })
@@ -217,7 +291,7 @@ export default function GeoMap(p: Props) {
       map.on('click', e => {
         const t = map.queryRenderedFeatures(e.point, { layers: ['trk'] })[0]
         if (t && String(t.properties?.id).startsWith('D')) { const id = String(t.properties?.id); if (follow.current.id === id) stopFollow(); else startFollow(id); return }
-        const hit = map.queryRenderedFeatures(e.point, { layers: ['sens-col'] })[0]
+        const hit = map.queryRenderedFeatures(e.point, { layers: ['sens-col', 'tps-solid'] })[0]
         if (hit) { cb.current.onSelect(String(hit.properties?.id)); return }
         if (sceneRef.current === 'beban') {
           const k = map.queryRenderedFeatures(e.point, { layers: ['kec-ext', 'kec-fill'] })[0]
@@ -234,12 +308,15 @@ export default function GeoMap(p: Props) {
         })
         map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; popup.current?.remove() })
       }
-      tip('sens-col'); tip('trk'); tip('kec-ext'); tip('kec-fill')
+      tip('sens-col'); tip('tps-solid'); tip('trk'); tip('kec-ext'); tip('kec-fill')
       map.on('zoom', () => { clock.current.dirty = true })
       const userMove = () => { if (follow.current.id) stopFollow(); if (orbit.current) { orbit.current = false; setOrbitOn(false) } }
       map.on('dragstart', userMove); map.on('rotatestart', userMove); map.on('pitchstart', userMove)
 
       loaded = true; window.clearTimeout(giveUp)
+      const upd = () => setZk(prev => { const k = kForZoom(map.getZoom()); return Math.abs(k - prev) < 0.05 * prev ? prev : k })
+      map.on('zoom', upd); upd()
+      if (import.meta.env.DEV) (window as unknown as { __map?: MLMap }).__map = map // untuk uji browser
       setState('ready'); setReady(true)
     })
     const mk = markers.current
@@ -285,6 +362,21 @@ export default function GeoMap(p: Props) {
     ;(map.getSource('cov') as GeoJSONSource).setData(fc(layers.gateway && scene !== 'beban' ? GATEWAYS.map(g => poly(circle([g.lng, g.lat], 2600, 48), { id: g.id })) : []))
   }, [ready, scene, layers.sensor, layers.gateway, metric, p.kec, p.stats, p.tpa, p.devices, p.now, p.thr])
 
+  /* ---- miniatur TPS: dibangun ulang saat data atau zoom berubah ---- */
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !ready) return
+    const show = layers.sensor && scene !== 'beban'
+    const feats = show ? p.devices.filter(d => d.type === 'LDDS75').flatMap(d => {
+      const stale = (p.now - d.lastSeenAt) / 60000 > p.thr.silentH * 60
+      const level = d.fill >= p.thr.fill ? C.alert : d.fill >= p.thr.fill * 0.75 ? C.warn : SENS_OK
+      const dim = p.kec !== 'Semua' && d.kec !== p.kec
+      return tpsModel(d, zk, level, dim, stale, `${d.name} · ${Math.round(d.fill)}%`)
+    }) : []
+    ;(map.getSource('tps') as GeoJSONSource).setData(fc(feats))
+    // Saat mendekat, gedung 3D OSM disembunyikan: walau transparan, ia tetap menulis depth buffer dan memotong miniatur.
+    if (map.getLayer('bld3d')) map.setLayoutProperty('bld3d', 'visibility', zk <= NEAR_K && feats.length ? 'none' : 'visible')
+  }, [ready, scene, layers.sensor, p.devices, p.now, p.thr, p.kec, zk])
+
   /* ---- rute hari ini sesuai filter ---- */
   useEffect(() => {
     const map = mapRef.current; if (!map || !ready) return
@@ -322,7 +414,7 @@ export default function GeoMap(p: Props) {
     if (c.type === 'scene' && c.scene) p.onScene(c.scene)
     if (c.type === 'focus-dev' && c.devId) {
       const d = p.devices.find(x => x.id === c.devId)
-      if (d) { p.onScene('operasi'); p.onLayers({ ...layersRef.current, sensor: true }); p.onSelect(d.id); map.flyTo({ center: [d.lng, d.lat], zoom: 15, pitch: 62, bearing: map.getBearing(), duration: reducedMotion() ? 0 : 1600, essential: false }) }
+      if (d) { p.onScene('operasi'); p.onLayers({ ...layersRef.current, sensor: true }); p.onSelect(d.id); const tps = d.type === 'LDDS75'; map.flyTo({ center: [d.lng, d.lat], zoom: tps ? 19.8 : 15, pitch: 62, bearing: tps ? -20 : map.getBearing(), duration: reducedMotion() ? 0 : tps ? 2200 : 1600, essential: false }) }
     }
     if (c.type === 'follow-trip' && c.tripId) {
       const t = tripsRef.current.find(x => x.id === c.tripId)
@@ -424,18 +516,21 @@ export default function GeoMap(p: Props) {
         const al = deviceAlerts(d, p.now, p.thr).length > 0
         const full = d.type === 'LDDS75' && d.fill >= p.thr.fill
         const lab = d.type === 'LDDS75' ? (full || p.selected === d.id ? `${d.name.replace('TPS ', '')} ${Math.round(d.fill)}%` : '') : (p.selected === d.id ? d.name : '')
-        const cls = d.type === 'LDDS75' ? `pin-dev ${stale ? 'is-stale' : full ? 'is-full' : d.fill >= p.thr.fill * 0.75 ? 'is-mid' : 'is-ok'}${al ? ' has-alert' : ''}` : 'pin-fac'
+        const cls = d.type === 'LDDS75' ? `pin-dev ${stale ? 'is-stale' : full ? 'is-full' : d.fill >= p.thr.fill * 0.75 ? 'is-mid' : 'is-ok'}${al ? ' has-alert' : ''}${zk <= NEAR_K ? ' is-near' : ''}` : 'pin-fac'
         add(d.id, [d.lng, d.lat], cls, lab, `${d.name}, ${d.type === 'LDDS75' ? `isi ${Math.round(d.fill)} persen` : 'node timbang'}`, () => cb.current.onSelect(cb.current.selected === d.id ? null : d.id), p.selected === d.id)
       })
     }
     markers.current.forEach((v, id) => { if (!keep.has(id)) { v.m.remove(); markers.current.delete(id) } })
-  }, [ready, scene, layers.sensor, layers.gateway, p.devices, p.now, p.selected, p.tpa, p.thr, syncMarker])
+  }, [ready, scene, layers.sensor, layers.gateway, p.devices, p.now, p.selected, p.tpa, p.thr, syncMarker, zk])
 
   /* ---- kamera mengikuti perangkat terpilih ---- */
   useEffect(() => {
     const map = mapRef.current; if (!map || !ready || !p.selected || scene === 'beban') return
     const d = p.devices.find(x => x.id === p.selected)
-    if (d) map.flyTo({ center: [d.lng, d.lat], zoom: Math.max(map.getZoom(), 14.6), pitch: 60, duration: reducedMotion() ? 0 : 1200, essential: false })
+    if (d) {
+      const tps = d.type === 'LDDS75'
+      map.flyTo({ center: [d.lng, d.lat], zoom: tps ? 19.8 : Math.max(map.getZoom(), 14.6), pitch: tps ? 62 : 60, bearing: tps ? -20 : map.getBearing(), duration: reducedMotion() ? 0 : tps ? 2200 : 1200, essential: false })
+    }
   }, [ready, p.selected])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleFlat = () => setFlat(f => !f)
