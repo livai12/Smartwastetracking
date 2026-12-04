@@ -22,7 +22,7 @@ const ingest = (devEui: string, object: object, extra: object = {}) =>
 beforeAll(async () => {
   process.env.DISPATCH_EMPTY_S = '0.05'
   process.env.DISPATCH_DONE_S = '0.1'
-  db = await createDb('')
+  db = await createDb(process.env.TEST_DATABASE_URL ?? '')
   await migrateAndSeed(db)
   app = createApp(db)
   for (const r of ROLE_IDS) tokens[r] = (await call('POST', '/auth/token', { body: { role: r } })).json.token
@@ -33,7 +33,7 @@ describe('akses', () => {
   it('health terbuka dan melaporkan penyimpanan', async () => {
     const r = await call('GET', '/health')
     expect(r.status).toBe(200)
-    expect(r.json).toMatchObject({ ok: true, storage: 'memory' })
+    expect(r.json).toMatchObject({ ok: true, storage: process.env.TEST_DATABASE_URL ? 'postgres' : 'memory' })
   })
   it('menolak tanpa token dan token palsu', async () => {
     expect((await call('GET', '/devices')).status).toBe(401)
