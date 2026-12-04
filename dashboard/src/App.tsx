@@ -79,7 +79,7 @@ export default function App() {
             <button onClick={() => s.setLive(!s.live)} aria-pressed={s.live} className="chip inline-flex items-center gap-2 !h-8"><span className={cn('w-2 h-2 rounded-full', s.live ? 'bg-ok dot-live' : 'bg-faint')} aria-hidden />{s.live ? 'Data langsung' : 'Data dijeda'}</button>
             <button onClick={() => setMotion(m => !m)} aria-pressed={motion} className="chip !h-8">{motion ? 'Animasi: hidup' : 'Animasi: mati'}</button>
           </div>
-          <Badge tone="warn" className="w-full justify-center !h-6">Prototipe · data simulasi</Badge>
+          <Badge tone="warn" className="w-full justify-center !h-6">{s.online ? 'Backend terhubung · data simulasi' : 'Prototipe · mode lokal'}</Badge>
         </div>
       </aside>
 

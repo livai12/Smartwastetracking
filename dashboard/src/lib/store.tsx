@@ -5,6 +5,7 @@ import {
   type Kec, type Device, type D4Row, type D3Add, type Warga, type RecRow, type DayData, type Setoran,
 } from './data'
 import { mulberry32 } from './format'
+import { call, probe, setApiRole } from './api'
 
 export type Role = 'admin' | 'operator' | 'pengelola' | 'petugas' | 'kader' | 'warga' | 'pimpinan'
 export type PageId = 'kendali' | 'tps' | 'rit' | 'laporan' | 'aturan' | 'petugas' | 'warga'
@@ -24,6 +25,8 @@ export interface MapCmd { id: number; type: 'focus-dev' | 'follow-trip' | 'scene
 export interface EventItem { id: number; at: number; level: 'info' | 'warn' | 'alert'; text: string }
 
 export interface Store {
+  /** true bila backend /api terjangkau. Bila false, semua data simulasi lokal seperti sebelumnya. */
+  online: boolean
   role: Role; setRole: (r: Role) => void
   tab: PageId; setTab: (t: PageId) => void
   kec: Kec | 'Semua'; setKec: (k: Kec | 'Semua') => void
@@ -82,8 +85,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<EventItem[]>([])
   const [warga, setWarga] = useState<Warga[]>(() => seedWarga(Date.now()))
   const [huluExtra, setHuluExtra] = useState(0) // ton
-  const evId = useRef(1)
+  const evId = useRef(1_000_000)
   const rng = useRef(mulberry32(2026))
+  const [online, setOnline] = useState(false)
+  const onlineRef = useRef(false)
+  const notifyRef = useRef<(t: string, l?: 'info' | 'ok' | 'warn') => void>(() => {})
+  /** Kirim perubahan ke server tanpa menahan UI. Gagal -> data tetap ada lokal dan pengguna diberi tahu. */
+  const push = useCallback((label: string, req: () => Promise<unknown>) => {
+    if (!onlineRef.current) return
+    req().catch((e: Error) => notifyRef.current(`${label} belum tersimpan di server: ${e.message}`, 'warn'))
+  }, [])
 
   const pushEvent = useCallback((level: EventItem['level'], text: string, at?: number) => {
     setEvents(e => [{ id: evId.current++, at: at ?? Date.now(), level, text }, ...e].slice(0, 40))
@@ -91,6 +102,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setRole = useCallback((r: Role) => {
     setRoleState(r)
+    if (onlineRef.current) setApiRole(r)
     setTab(t => (ROLES[r].pages.includes(t) ? t : ROLES[r].pages[0]))
   }, [])
 
@@ -100,6 +112,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const devRef = useRef(devices)
   const simRef = useRef(simNow)
   useEffect(() => { devRef.current = devices }, [devices])
+
+  /* Muat keadaan dari backend. Saat data langsung (simulasi dipercepat) menyala, status perangkat lokal tidak ditimpa. */
+  const loadServer = useCallback(async (first: boolean) => {
+    const [st, dv, ev, tpa, rit] = await Promise.all([
+      call<{ settings: Thresholds }>('GET', '/settings'),
+      call<{ devices: Device[] }>('GET', '/devices'),
+      call<{ events: EventItem[] }>('GET', '/events?limit=40'),
+      call<{ weighings: (D4Row & { tpsId: string | null })[] }>('GET', '/tpa/weighings'),
+      call<{ rit: { id: string; truckId: string; tpsId: string; tujuan: 'TPA' | 'TPS3R' | 'PDU'; ts: number; foto: boolean; offlineCreated: boolean }[] }>('GET', '/rit'),
+    ])
+    setSettingsState(st.settings)
+    if (first || !live) { devRef.current = dv.devices; setDevices(dv.devices) }
+    setEvents(ev.events)
+    setManual(tpa.weighings.filter(w => w.manual).map(w => ({ ...w, tpsId: w.tpsId ?? 'TPS-01', scanned: false })))
+    setD3(rit.rit.filter(r => r.id.startsWith('D3-add-')).map(r => ({ id: r.id, truckId: r.truckId, tpsId: r.tpsId, tujuan: r.tujuan, ts: r.ts, foto: r.foto, synced: true, offlineCreated: r.offlineCreated })))
+    if (first) {
+      const ws = await Promise.all(warga.map(w => call<Warga>('GET', `/warga/${w.id}`).catch(() => null)))
+      setWarga(cur => cur.map((w, i) => (ws[i] ? { id: w.id, since: w.since, setoran: ws[i]!.setoran } : w)))
+    }
+  }, [live, warga])
+  const loadRef = useRef(loadServer)
+  useEffect(() => { loadRef.current = loadServer }, [loadServer])
+  useEffect(() => {
+    let dead = false
+    ;(async () => {
+      if (!(await probe())) return
+      await setApiRole(role)
+      try { await loadRef.current(true) } catch { return }
+      if (dead) return
+      onlineRef.current = true
+      setOnline(true)
+    })()
+    return () => { dead = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (!online || live) return
+    const h = setInterval(() => { loadRef.current(false).catch(() => {}) }, 15000)
+    return () => clearInterval(h)
+  }, [online, live])
   useEffect(() => {
     if (!live) return
     const h = setInterval(() => {
@@ -153,8 +205,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const addHuluKg = useCallback((devId: string, kat: 'organik' | 'anorganik' | 'residu', kg: number) => {
     setDevices(ds => ds.map(d => d.id === devId && d.weights ? { ...d, weights: { ...d.weights, [kat]: d.weights[kat] + kg }, lastSeenAt: Date.now() } : d))
     if (kat !== 'residu') setHuluExtra(x => x + kg / 1000)
+    push('Penimbangan hulu', () => call('POST', '/hulu/weighings', { deviceId: devId, kategori: kat, kg }))
     pushEvent('info', `Penimbangan hulu dicatat: ${kg} kg ${kat} (${devId}).`)
-  }, [pushEvent])
+  }, [pushEvent, push])
 
   const addManual = useCallback((truckId: string, bruto: number, tara: number) => {
     const truk = trukById(truckId)
@@ -169,6 +222,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       truckId, plate: truk.plat, tpsId: 'TPS-01', bruto, tara, neto, scanned: false, manual: true,
     }
     setManual(m => [...m, row])
+    if (onlineRef.current) {
+      call<{ id: string }>('POST', '/tpa/weighings', { truckId, bruto, tara }).then(r => setManual(m => m.map(x => (x.id === row.id ? { ...x, id: r.id } : x)))).catch((e: Error) => {
+        setManual(m => m.filter(x => x.id !== row.id))
+        notifyRef.current(`Timbangan ditolak server: ${e.message}`, 'warn')
+      })
+    }
     pushEvent('info', `Input manual operator: ${truckId}, neto ${neto.toFixed(2)} ton. Beban TPA harian dihitung ulang.`)
     return null
   }, [pushEvent])
@@ -177,6 +236,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const item: D3Add = { id: `D3-add-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, ...a, ts: Date.now(), synced: !offline, offlineCreated: offline }
     setD3(l => [item, ...l])
     if (!offline) {
+      push('Ritasi', () => call('POST', '/rit', { id: item.id, truckId: a.truckId, tpsId: a.tpsId, tujuan: a.tujuan, foto: a.foto, ts: item.ts }))
       const tps = tpsById(a.tpsId)
       pushEvent('info', `Ritasi ${a.truckId} dari ${tps.name} → ${a.tujuan} tersimpan di D3.`)
       if (a.tujuan === 'TPA') resetDevice(tps.id)
@@ -184,16 +244,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     function resetDevice(tpsId: string) {
       setDevices(ds => ds.map(d => d.tpsId === tpsId ? { ...d, fill: 6 } : d))
     }
-  }, [offline, pushEvent])
+  }, [offline, pushEvent, push])
 
   const syncQueue = useCallback(() => {
+    const pending = d3Added.filter(x => !x.synced)
+    if (pending.length) push('Antrean offline', () => call('POST', '/rit/sync', { items: pending.map(x => ({ id: x.id, truckId: x.truckId, tpsId: x.tpsId, tujuan: x.tujuan, foto: x.foto, ts: x.ts })) }))
     setD3(l => l.map(x => x.synced ? x : { ...x, synced: true }))
     setDevices(ds => ds.map(d => {
       const hit = d3Added.find(x => !x.synced && x.tujuan === 'TPA' && x.tpsId === d.tpsId)
       return hit ? { ...d, fill: 6 } : d
     }))
     pushEvent('info', 'Antrean offline disinkronkan ke server. Rekonsiliasi dihitung ulang.')
-  }, [d3Added, pushEvent])
+  }, [d3Added, pushEvent, push])
 
   const addSetoran = useCallback((id: string, kategori: 'anorganik' | 'organik', kg: number, lokasi: string) => {
     const w = warga.find(x => x.id === id)
@@ -204,17 +266,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const poin = Math.max(0, Math.min(mentah, BATAS_HARIAN - sudah))
     const s: Setoran = { id: `${id}-${Date.now()}`, ts: Date.now(), kategori, kg, poin, lokasi }
     setWarga(ws => ws.map(x => x.id === id ? { ...x, setoran: [s, ...x.setoran] } : x))
+    push('Setoran', () => call('POST', `/warga/${id}/setoran`, { kategori, kg, lokasi }))
     pushEvent('info', `Setoran ${kg} kg ${kategori} untuk ${id}: +${poin} poin.`)
     return { poin, capped: poin < mentah }
-  }, [warga, pushEvent])
+  }, [warga, pushEvent, push])
 
   const notify = useCallback((text: string, level: 'info' | 'ok' | 'warn' = 'info') => {
     setToast({ id: evId.current++, text, level })
     window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), 4200)
   }, [])
-  const setSettings = useCallback((p: Partial<Thresholds>) => setSettingsState(x => ({ ...x, ...p })), [])
-  const resetSettings = useCallback(() => setSettingsState(DEFAULT_THR), [])
+  useEffect(() => { notifyRef.current = notify }, [notify])
+  const setSettings = useCallback((p: Partial<Thresholds>) => {
+    setSettingsState(x => ({ ...x, ...p }))
+    push('Ambang', () => call('PUT', '/settings', p))
+  }, [push])
+  const resetSettings = useCallback(() => {
+    setSettingsState(DEFAULT_THR)
+    push('Ambang', () => call('PUT', '/settings', DEFAULT_THR))
+  }, [push])
   const sendMapCmd = useCallback((c: Omit<MapCmd, 'id'>) => { setMapCmd({ ...c, id: evId.current++ }); setTab('kendali') }, [])
   const consumeMapCmd = useCallback(() => setMapCmd(null), [])
 
@@ -225,8 +295,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return [...ts, { id: evId.current++, devId, name: d.name, t0: Date.now(), emptied: false, done: false }]
     })
     pushEvent('info', `Tugas angkut dibuat untuk ${d.name}. Truk berangkat dari TPA.`)
+    push('Kirim truk', () => call('POST', '/dispatch', { deviceId: devId }))
     notify(`Truk angkut dikirim ke ${d.name}.`, 'ok')
-  }, [pushEvent, notify])
+  }, [pushEvent, notify, push])
   useEffect(() => {
     if (!tasks.some(t => !t.done)) return
     const h = setInterval(() => {
@@ -247,7 +318,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [tasks, pushEvent])
 
   const value: Store = {
-    settings, setSettings, resetSettings, tasks, dispatch, mapCmd, sendMapCmd, consumeMapCmd, toast, notify,
+    online, settings, setSettings, resetSettings, tasks, dispatch, mapCmd, sendMapCmd, consumeMapCmd, toast, notify,
     role, setRole, tab, setTab, kec, setKec, dayIdx, setDayIdx, day, isToday,
     tpa, hulu, timbulan, selisih, recRows, tanpaRitasi, kecStats,
     devices, simNow, live, setLive, events, alerts, addHuluKg,

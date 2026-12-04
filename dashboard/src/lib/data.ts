@@ -1,5 +1,5 @@
-import { mulberry32 } from './format'
-import { POS, type LngLat } from './geo'
+import { mulberry32 } from './format.js'
+import { POS, type LngLat } from './geo.js'
 
 /* ------------------------------------------------------------------ */
 /* Konstanta yang bersumber dari proposal (Bab 1-5) dan workbook Modul */
