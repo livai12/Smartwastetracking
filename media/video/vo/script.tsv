@@ -1,0 +1,12 @@
+0.25	4.8	Setiap hari, Kota Malang menghasilkan lebih dari tujuh ratus ton sampah.
+5.5	10.9	Padahal, TPA Supit Urang hanya dirancang untuk empat ratus lima puluh ton.
+11.3	16.4	Sebagian besar berakhir di TPA, dan sebagian tak terlacak.
+16.5	20.8	Smart Waste Tracking mencatat setiap ton, dari TPS sampai TPA.
+21.4	27.0	Sensor di TPS Sumbersari mengukur isi kontainer, dan memberi tanda saat hampir penuh.
+27.7	36.0	Datanya mengalir lewat LoRaWAN, ChirpStack, dan ThingsBoard, lalu tampil di dashboard DLH.
+36.3	41.8	Rancangan ini dipilih lewat AHP dan WDM, dengan skor tertinggi.
+42.2	53.4	Di Pusat Kendali, admin melihat TPS yang hampir penuh, lalu mengirim truk dengan satu klik.
+53.8	64.3	Petugas memindai QR TPS, bahkan tanpa sinyal. Setelah tersinkron, rit dicocokkan dengan data jembatan timbang.
+64.6	69.8	Warga pun mendapat poin, cukup dengan ID anonim.
+70.6	74.6	Target residu tiga puluh persen kini bisa diukur.
+75.0	79.6	Smart Waste Tracking. Setiap ton punya asal.
