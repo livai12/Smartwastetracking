@@ -1,277 +1,271 @@
-"""Deck sidang Smart Waste Tracking (Kelompok 19). Jalankan: python3 build_deck.py -> smart-waste-tracking-k19.pptx
+"""Deck sidang Smart Waste Tracking (Kelompok 19), gaya mengikuti referensi "701230 Smart City":
+latar putih, judul serif di tengah, satu ilustrasi besar di tengah, poin bertitik warna di kiri dan kanan.
 
-Semua angka diambil dari proposal Bab 1-5 dan workbook K19-Modul 3. Shape PowerPoint asli supaya mudah disunting.
-Font: Georgia untuk judul (serif editorial, tersedia di Windows/macOS), Calibri untuk isi.
+Jalankan: python3 build_deck.py -> smart-waste-tracking-k19.pptx
+Aset di img/ dibuat dari assets.html (TPS, gauge, tumpukan lapis, basis data), tangkapan layar web, dan
+ilustrasi kota dari file referensi pengguna. Angka dari proposal Bab 1-5 dan workbook K19-Modul 3.
+
+Warna titik = warna tong pilah dan kontainer di aplikasi (hijau organik, ocher anorganik, abu residu, biru
+kontainer) plus terakota untuk bahaya. Dipakai sebagai kode kategori, bukan dekorasi.
 """
 from pathlib import Path
 from pptx import Presentation
-from pptx.util import Inches, Pt, Emu
+from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE, MSO_CONNECTOR
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.oxml.ns import qn
+from lxml import etree
 
 HERE = Path(__file__).parent
-SHOTS = HERE.parent / 'shots'
+IMG, SHOTS = HERE / 'img', HERE.parent / 'shots'
 C = {k: RGBColor.from_string(v) for k, v in dict(
-    deep='0B1F15', brand='12794A', leaf='6FD49A', paper='EEF8F1', ink='12261B', body='2B4A3A', mute='5B7466',
-    alert='C2410C', warn='B7791F', line='CFE3D6', white='FFFFFF', pale='DDF3E5', hatch='B39B6B', track='E2EEE6').items()}
+    ink='12261B', body='3A4F44', mute='6B7D73', brand='12794A', leaf='2FAE6E', mint='DDF3E5', ocher='D9A21B',
+    blue='3B6F8C', slate='6B7D73', alert='C2410C', line='D7E4DC', white='FFFFFF', track='EDF3EF', deep='0B1F15').items()}
 SERIF, SANS = 'Georgia', 'Calibri'
 
 prs = Presentation()
 prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
 BLANK = prs.slide_layouts[6]
+PAGE = [0]
 
 
-def bg(slide, color):
-    f = slide.background.fill
-    f.solid(); f.fore_color.rgb = C[color]
-
-
-def text(slide, x, y, w, h, s, size=20, color='ink', font=SANS, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, spacing=1.1):
-    tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+def text(sl, x, y, w, h, s, size=16, color='body', font=SANS, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, spacing=1.1):
+    tb = sl.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame; tf.word_wrap = True; tf.vertical_anchor = anchor
     tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-    lines = s if isinstance(s, list) else [s]
-    for i, ln in enumerate(lines):
+    for i, ln in enumerate(s if isinstance(s, list) else [s]):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.alignment = align; p.line_spacing = spacing
-        runs = ln if isinstance(ln, list) else [(ln, {})]
-        for r_text, st in runs:
+        for r_text, st in (ln if isinstance(ln, list) else [(ln, {})]):
             r = p.add_run(); r.text = r_text
             r.font.size = Pt(st.get('size', size)); r.font.name = st.get('font', font)
             r.font.bold = st.get('bold', bold); r.font.color.rgb = C[st.get('color', color)]
     return tb
 
 
-def box(slide, x, y, w, h, fill='white', line=None, shape=MSO_SHAPE.RECTANGLE, radius=None):
-    sh = slide.shapes.add_shape(shape, Inches(x), Inches(y), Inches(w), Inches(h))
+def shape(sl, kind, x, y, w, h, fill=None, line=None, lw=1.0):
+    sh = sl.shapes.add_shape(kind, Inches(x), Inches(y), Inches(w), Inches(h))
     sh.shadow.inherit = False
     if fill: sh.fill.solid(); sh.fill.fore_color.rgb = C[fill]
     else: sh.fill.background()
-    if line: sh.line.color.rgb = C[line]; sh.line.width = Pt(1)
+    if line: sh.line.color.rgb = C[line]; sh.line.width = Pt(lw)
     else: sh.line.fill.background()
-    if radius is not None and shape == MSO_SHAPE.ROUNDED_RECTANGLE: sh.adjustments[0] = radius
     return sh
 
 
 def hatch(sh):
-    """Isian arsir untuk 'belum terlacak', sama dengan aplikasi."""
     spPr = sh._element.spPr
-    for tag in ('a:solidFill', 'a:noFill', 'a:gradFill', 'a:pattFill'):
+    for tag in ('a:solidFill', 'a:noFill'):
         for el in spPr.findall(qn(tag)): spPr.remove(el)
-    from lxml import etree
-    patt = etree.SubElement(spPr, qn('a:pattFill')); patt.set('prst', 'wdUpDiag')
+    patt = etree.Element(qn('a:pattFill')); patt.set('prst', 'wdUpDiag')
     fg = etree.SubElement(patt, qn('a:fgClr')); etree.SubElement(fg, qn('a:srgbClr')).set('val', 'B39B6B')
-    bgc = etree.SubElement(patt, qn('a:bgClr')); etree.SubElement(bgc, qn('a:srgbClr')).set('val', 'E9E2CF')
-    ln = spPr.find(qn('a:ln'))
-    if ln is not None: spPr.remove(ln); spPr.append(ln)
+    bg = etree.SubElement(patt, qn('a:bgClr')); etree.SubElement(bg, qn('a:srgbClr')).set('val', 'EFE8D6')
+    spPr.insert(1, patt)
 
 
-def arrow(slide, x1, y1, x2, y2, color='brand', width=2.25):
-    c = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(x1), Inches(y1), Inches(x2), Inches(y2))
-    c.line.color.rgb = C[color]; c.line.width = Pt(width)
-    ln = c.line._get_or_add_ln()
-    from lxml import etree
-    etree.SubElement(ln, qn('a:tailEnd')).set('type', 'triangle')
-    return c
+def slide(title, sub=None, dark=False):
+    sl = prs.slides.add_slide(BLANK); PAGE[0] += 1
+    f = sl.background.fill; f.solid(); f.fore_color.rgb = C['deep' if dark else 'white']
+    text(sl, 0.6, 0.38, 12.13, 0.7, title, 32, 'white' if dark else 'ink', SERIF, align=PP_ALIGN.CENTER)
+    if sub: text(sl, 1.5, 1.08, 10.33, 0.4, sub, 15, 'mint' if dark else 'mute', align=PP_ALIGN.CENTER)
+    if PAGE[0] > 1:
+        text(sl, 0.6, 7.02, 6, 0.3, 'Smart Waste Tracking · Kelompok 19', 11, 'mute')
+        text(sl, 11.73, 7.02, 1.0, 0.3, str(PAGE[0]), 11, 'mute', align=PP_ALIGN.RIGHT)
+    return sl
 
 
-def header(slide, n, kicker, title):
-    bg(slide, 'paper')
-    text(slide, 0.7, 0.5, 9, 0.3, kicker, 14, 'brand', bold=True)
-    text(slide, 0.7, 0.8, 11.9, 1.0, title, 30, 'ink', SERIF)
-    text(slide, 12.0, 7.0, 0.7, 0.3, str(n), 12, 'mute', align=PP_ALIGN.RIGHT)
-    text(slide, 0.7, 7.0, 8, 0.3, 'Smart Waste Tracking · Kelompok 19', 12, 'mute')
+def callout(sl, side, y, color, label, body, w=3.25, dark=False):
+    """Poin bertitik seperti referensi: kiri rata kanan dengan titik di kanan, kanan rata kiri dengan titik di kiri."""
+    if side == 'L':
+        x, dx, al = 4.25 - w, 4.42, PP_ALIGN.RIGHT
+    else:
+        x, dx, al = 9.33, 8.94, PP_ALIGN.LEFT
+    shape(sl, MSO_SHAPE.OVAL, dx, y + 0.07, 0.24, 0.24, color)
+    two = len(label) * 0.145 > w   # perkiraan lebar Georgia tebal 17 pt: label dua baris menggeser isi
+    text(sl, x, y, w, 0.8, label, 17, 'white' if dark else 'ink', SERIF, bold=True, align=al, spacing=1.0)
+    text(sl, x, y + (0.74 if two else 0.42), w, 1.1, body, 14, 'mint' if dark else 'body', align=al, spacing=1.12)
 
 
-def source(slide, s):
-    text(slide, 0.7, 6.6, 11.9, 0.35, s, 11, 'mute')
+def hero(sl, name, w=None, h=None, cx=6.667, top=1.75):
+    from PIL import Image
+    p = IMG / name if (IMG / name).exists() else SHOTS / name
+    iw, ih = Image.open(p).size
+    if w is None: w = h * iw / ih
+    if h is None: h = w * ih / iw
+    return sl.shapes.add_picture(str(p), Inches(cx - w / 2), Inches(top), Inches(w), Inches(h))
 
 
-def notes(slide, s):
-    slide.notes_slide.notes_text_frame.text = s
+def source(sl, s, dark=False):
+    text(sl, 1.2, 6.62, 10.93, 0.3, s, 11, 'mint' if dark else 'mute', align=PP_ALIGN.CENTER)
 
 
-def picture(slide, path, x, y, w=None, h=None, border=True):
-    if border: box(slide, x - 0.03, y - 0.03, (w or 0) + 0.06, (h or 0) + 0.06, 'line')
-    return slide.shapes.add_picture(str(path), Inches(x), Inches(y), Inches(w) if w else None, Inches(h) if h else None)
+def notes(sl, s):
+    sl.notes_slide.notes_text_frame.text = s
 
 
-# 1 ---------------------------------------------------------------- judul
-s = prs.slides.add_slide(BLANK); bg(s, 'deep')
-text(s, 0.8, 0.9, 6.3, 0.4, 'Proposal Final Project · Praktikum Smart City', 16, 'leaf', bold=True)
-text(s, 0.8, 1.4, 6.4, 1.8, ['Smart Waste', 'Tracking'], 50, 'white', SERIF, spacing=1.0)
-text(s, 0.8, 3.25, 6.2, 1.2, 'Digitalisasi pemantauan aliran sampah Kota Malang, dari TPS sampai TPA Supit Urang', 22, 'pale')
-text(s, 0.8, 4.7, 6.2, 1.6, ['M. Hikari Reiziq Rakhmadinta · 5027241079', "Ni'mah Fauziyyah Atok · 5027241103", 'Naufal Ardhana · 5027241118'], 16, 'pale', spacing=1.35)
-text(s, 0.8, 6.5, 6.2, 0.4, 'Kelompok 19 · Institut Teknologi Sepuluh Nopember', 14, 'leaf')
-picture(s, SHOTS / 'miniatur.png', 7.4, 1.25, w=5.4, border=False)
-text(s, 7.4, 4.45, 5.4, 0.4, 'Prototipe: miniatur 3D TPS bersensor di peta kota (data simulasi)', 12, 'leaf')
-notes(s, 'Perkenalkan kelompok dan judul. Tegaskan sejak awal bahwa ini rancangan PoC akademik, belum diterapkan atau disetujui Pemkot/DLH.')
+Y3 = [1.85, 3.55, 5.25]
+Y2 = [2.3, 4.4]
 
-# 2 ---------------------------------------------------------------- masalah
-s = prs.slides.add_slide(BLANK); header(s, 2, 'Latar belakang', 'Beban TPA melampaui kapasitas rancang')
-rows = [('Timbulan sampah kota (2024)', 731.29, 'ink'), ('Masuk TPA, pemantauan 2025', 475, 'alert'), ('Masuk TPA menurut DLH, Nov 2025', 520, 'alert'), ('Kapasitas rancang TPA', 450, 'brand')]
-X0, W0, MAXV = 4.6, 7.4, 750
-for i, (lab, v, col) in enumerate(rows):
-    y = 2.2 + i * 0.95
-    text(s, 0.7, y + 0.08, 3.8, 0.5, lab, 17, 'body')
-    box(s, X0, y, W0, 0.55, 'track')
-    box(s, X0, y, W0 * v / MAXV, 0.55, col)
-    shown = '514–520' if v == 520 else f'{v:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.').rstrip('0').rstrip(',')
-    text(s, X0 + W0 * v / MAXV + 0.12, y + 0.06, 1.6, 0.5, f'{shown} t', 18, col, bold=True)
-xl = X0 + W0 * 450 / MAXV
-ln = s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(xl), Inches(2.05), Inches(xl), Inches(5.95)); ln.line.color.rgb = C['brand']; ln.line.width = Pt(1.5); ln.line.dash_style = 4
-text(s, xl - 1.0, 5.98, 2.0, 0.3, 'batas 450 t/hari', 12, 'brand', align=PP_ALIGN.CENTER)
-source(s, 'Sumber: DLH Kota Malang via Pemkot Malang (2025); Pemkot Malang (2026); Saputra (2025b); Kementerian PUPR (2021). Angka berbeda sumber dan periode, tidak dirata-ratakan.')
-notes(s, '731,29 t/hari timbulan 2024, 61% organik. Sekitar 200 t dikelola di hulu (Wali Kota, Sep 2025). Masuk TPA 475 t (64,69%) hingga 514–520 t/hari. Status kelebihan kapasitas formal perlu rekap jembatan timbang UPT TPA.')
+# 1 judul -----------------------------------------------------------------------------------------
+s = slide('Smart Waste Tracking', 'Digitalisasi pemantauan aliran sampah Kota Malang, dari TPS sampai TPA Supit Urang')
+hero(s, 'city.png', w=4.6, top=1.95)
+callout(s, 'L', Y3[0], 'brand', 'M. Hikari Reiziq Rakhmadinta', 'NRP 5027241079')
+callout(s, 'L', Y3[1], 'ocher', "Ni'mah Fauziyyah Atok", 'NRP 5027241103')
+callout(s, 'L', Y3[2], 'blue', 'Naufal Ardhana', 'NRP 5027241118')
+callout(s, 'R', Y3[0], 'leaf', 'Kelompok 19', 'Proposal Final Project Praktikum Smart City')
+callout(s, 'R', Y3[1], 'slate', 'Institut Teknologi Sepuluh Nopember', 'Pilar utama: Smart Environment')
+callout(s, 'R', Y3[2], 'alert', 'Status rancangan', 'PoC akademik, belum diterapkan atau disetujui Pemkot dan DLH')
+notes(s, 'Perkenalkan kelompok dan judul. Tegaskan bahwa ini rancangan PoC akademik.')
 
-# 3 ---------------------------------------------------------------- celah
-s = prs.slides.add_slide(BLANK); header(s, 3, 'Celah utama', 'Tonase tercatat di TPA, asalnya belum tertelusur')
-steps = [('Hulu', '370 bank sampah, 5 TPS3R, 1 TPST, 22 rumah PKD, 2 PDU', 'brand'), ('TPS', '74 TPS, keterisian tidak dipantau', 'ink'), ('Armada', '43 truk DLH, ritasi tidak tertaut ke TPS asal', 'ink'), ('TPA Supit Urang', 'Jembatan timbang mencatat berat truk', 'alert')]
-for i, (h, d, col) in enumerate(steps):
-    x = 0.7 + i * 3.1
-    b = box(s, x, 2.3, 2.75, 2.1, 'white', 'line', MSO_SHAPE.ROUNDED_RECTANGLE, .05)
-    text(s, x + 0.25, 2.5, 2.3, 0.5, h, 19, col, SERIF)
-    text(s, x + 0.25, 3.15, 2.3, 1.2, d, 15, 'body')
-    if i < 3: arrow(s, x + 2.78, 3.35, x + 3.07, 3.35, 'mute', 1.5)
-gap = box(s, 3.8, 4.75, 9.0, 0.5); hatch(gap)
-text(s, 0.7, 4.8, 3.0, 0.45, 'Belum terlacak', 18, 'ink', bold=True)
-text(s, 0.7, 5.5, 12, 0.9, 'Kelompok memosisikan celah ini sebagai hipotesis kerja yang masih perlu dikonfirmasi lewat wawancara dan audit alur data. Proposal tidak menyatakan bahwa Kota Malang belum memiliki sistem digital persampahan.', 16, 'body')
-source(s, 'Sumber: ANTARA Jatim (2026); Saputra (2025a); proposal Bab 1.')
+# 2 masalah ---------------------------------------------------------------------------------------
+s = slide('Beban TPA melampaui kapasitas rancang', 'Angka berbeda sumber dan periode, tidak dirata-ratakan')
+hero(s, 'gauge.png', w=4.4, top=2.05)
+text(s, 4.4, 4.85, 4.53, 0.8, '475–520 t', 40, 'alert', SERIF, align=PP_ALIGN.CENTER)
+text(s, 4.4, 5.6, 4.53, 0.4, 'masuk TPA per hari dari kapasitas 450 t', 14, 'body', align=PP_ALIGN.CENTER)
+callout(s, 'L', Y3[0], 'ink', '731,29 t/hari', 'timbulan sampah Kota Malang 2024, sekitar 61% organik')
+callout(s, 'L', Y3[1], 'leaf', '± 200 t/hari', 'dikelola lewat TPS3R, TPST, dan bank sampah (Wali Kota, Sep 2025)')
+callout(s, 'L', Y3[2], 'slate', '64%', 'porsi sampah yang masuk TPA, terhadap target residu 30%')
+callout(s, 'R', Y3[0], 'brand', '450 t/hari', 'kapasitas rancang TPA Supit Urang (Kementerian PUPR, 2021)')
+callout(s, 'R', Y3[1], 'alert', '475 t/hari', 'masuk TPA pada pemantauan 2025 (Pemkot Malang, 2026)')
+callout(s, 'R', Y3[2], 'alert', '514–520 t/hari', 'menurut DLH pada November 2025 (Saputra, 2025b)')
+source(s, 'Status kelebihan kapasitas formal perlu rekapitulasi jembatan timbang dari UPT Pengelolaan TPA.')
 
-# 4 ---------------------------------------------------------------- pemilihan isu
-s = prs.slides.add_slide(BLANK); header(s, 4, 'Pemilihan isu', 'Persampahan unggul di penilaian USG')
-cols = [('Persampahan / TPA Supit Urang', 20, 15, True), ('Akses layanan kesehatan dasar', 19, 13, False), ('Pengangguran terbuka', 18, 12, False)]
-text(s, 5.6, 1.95, 3.2, 0.4, 'APKL (lolos semua)', 14, 'mute', bold=True)
-text(s, 9.1, 1.95, 3.2, 0.4, 'USG (peringkat)', 14, 'mute', bold=True)
-for i, (n, apkl, usg, top) in enumerate(cols):
-    y = 2.5 + i * 1.15
-    text(s, 0.7, y + 0.12, 4.7, 0.6, n, 19, 'ink' if top else 'body', bold=top)
-    box(s, 5.6, y + 0.1, 3.0, 0.5, 'track'); box(s, 5.6, y + 0.1, 3.0 * apkl / 20, 0.5, 'leaf' if top else 'line')
-    text(s, 5.6 + 3.1, y + 0.12, 0.6, 0.5, str(apkl), 18, 'ink')
-    box(s, 9.1, y + 0.1, 3.0, 0.5, 'track'); box(s, 9.1, y + 0.1, 3.0 * usg / 15, 0.5, 'brand' if top else 'line')
-    text(s, 9.1 + 3.1, y + 0.12, 0.6, 0.5, str(usg), 18, 'brand' if top else 'ink', bold=top)
-text(s, 0.7, 6.0, 12, 0.5, 'Analisis akar masalah memakai fishbone, iceberg, dan 5 Whys. Pilar utama: Smart Environment.', 16, 'body')
+# 3 celah -----------------------------------------------------------------------------------------
+s = slide('Tonase tercatat di TPA, asalnya belum tertelusur', 'Celah utama, diposisikan sebagai hipotesis kerja')
+hero(s, 'tps.png', w=4.3, top=1.75)
+callout(s, 'L', Y2[0], 'leaf', 'Fasilitas hulu', '370 bank sampah, 5 TPS3R, 1 TPST, 22 rumah PKD, 2 PDU. Kontribusinya belum tercatat konsisten')
+callout(s, 'L', Y2[1], 'blue', '74 TPS', 'keterisian kontainer belum dipantau, sehingga jadwal angkut tidak berbasis data')
+callout(s, 'R', Y2[0], 'ocher', '43 truk DLH', 'ritasi belum tertaut ke TPS asal muatan')
+callout(s, 'R', Y2[1], 'alert', 'Jembatan timbang TPA', 'mencatat berat truk, tetapi tidak tahu dari TPS mana muatan berasal')
+b = shape(s, MSO_SHAPE.RECTANGLE, 4.6, 5.75, 4.13, 0.34); hatch(b)
+text(s, 3.2, 6.17, 6.93, 0.4, 'belum terlacak: selisih antara asal sampah dan tonase di TPA', 14, 'ink', align=PP_ALIGN.CENTER)
+source(s, 'Proposal tidak menyatakan Kota Malang belum memiliki sistem digital persampahan. Perlu konfirmasi lewat wawancara dan audit alur data.')
+
+# 4 isu -------------------------------------------------------------------------------------------
+s = slide('Persampahan menjadi isu prioritas', 'Tiga isu kandidat dinilai dengan APKL dan USG')
+ring = shape(s, MSO_SHAPE.OVAL, 4.92, 1.9, 3.5, 3.5, 'mint', 'brand', 6)
+text(s, 4.92, 2.55, 3.5, 1.2, '15', 80, 'brand', SERIF, align=PP_ALIGN.CENTER)
+text(s, 4.92, 3.85, 3.5, 0.9, ['skor USG tertinggi', 'persampahan / TPA'], 16, 'ink', align=PP_ALIGN.CENTER)
+callout(s, 'L', Y3[0], 'brand', 'Persampahan', 'APKL 20, USG 15. Peringkat pertama')
+callout(s, 'L', Y3[1], 'blue', 'Akses layanan kesehatan', 'APKL 19, USG 13')
+callout(s, 'L', Y3[2], 'slate', 'Pengangguran terbuka', 'APKL 18, USG 12')
+callout(s, 'R', Y3[0], 'leaf', 'APKL', 'Aktual, Problematik, Kekhalayakan, Layak. Ketiga isu lolos')
+callout(s, 'R', Y3[1], 'ocher', 'USG', 'Urgency, Seriousness, Growth untuk menentukan peringkat')
+callout(s, 'R', Y3[2], 'alert', 'Akar masalah', 'dianalisis dengan fishbone, iceberg, dan 5 Whys')
 source(s, 'Sumber: workbook K19-Modul 3 Praktikum Smart City (Kelompok 19, 2026).')
 
-# 5 ---------------------------------------------------------------- rumusan & tujuan
-s = prs.slides.add_slide(BLANK); header(s, 5, 'Rumusan masalah dan tujuan', 'PoC neraca massa yang tertelusur')
-rm = ['Di bagian mana keterlacakan data hulu, angkut, dan TPA perlu diperkuat?', 'Arsitektur empat lapis apa yang sesuai kebutuhan dan infrastruktur Kota Malang?',
-      'Bagaimana setiap data tertelusur ke sumber, waktu, lokasi, dan pencatatnya?', 'Bagaimana kelayakan PoC diuji dan indikator apa yang dipakai?', 'Bagaimana risiko jaringan, sensor, kualitas data, dan privasi dimitigasi?']
-text(s, 0.7, 1.95, 5.8, 0.4, 'Rumusan masalah', 16, 'brand', bold=True)
-text(s, 0.7, 2.45, 5.8, 4, [f'{i + 1}.  {t}' for i, t in enumerate(rm)], 15, 'body', spacing=1.25)
-text(s, 7.0, 1.95, 5.6, 0.4, 'Tujuan', 16, 'brand', bold=True)
-tj = ['Memetakan aliran sampah dan celah keterlacakan', 'Mencatat berat, keterisian TPS, dan ritasi secara terstruktur', 'Menyatukan sensor dan tonase jembatan timbang di dashboard',
-      'Peringatan ambang yang dapat dikonfigurasi', 'Menguji keterlacakan lewat pilot bersama DLH dan UPT TPA', 'Menilai kelayakan teknis, operasional, tata kelola, dan biaya']
-text(s, 7.0, 2.45, 5.6, 4, [f'{i + 1}.  {t}' for i, t in enumerate(tj)], 15, 'body', spacing=1.25)
+# 5 rumusan ---------------------------------------------------------------------------------------
+s = slide('Rumusan masalah')
+ring = shape(s, MSO_SHAPE.OVAL, 4.92, 1.9, 3.5, 3.5, None, 'brand', 6)
+text(s, 5.12, 2.75, 3.1, 1.8, ['Bagaimana setiap ton', 'tertelusur dari asal', 'sampai TPA?'], 20, 'ink', SERIF, align=PP_ALIGN.CENTER, spacing=1.15)
+callout(s, 'L', Y3[0], 'leaf', '1 · Aliran hulu–hilir', 'di bagian mana keterlacakan antara TPS, TPS3R, bank sampah, pengangkutan, dan TPA perlu diperkuat?')
+callout(s, 'L', Y3[1], 'blue', '2 · Arsitektur', 'lapisan perangkat, jaringan, platform, dan aplikasi yang sesuai infrastruktur Kota Malang')
+callout(s, 'L', Y3[2], 'ocher', '3 · Pencatatan', 'berat, keterisian TPS, ritasi, dan tonase yang tertelusur ke sumber, waktu, lokasi, dan pencatat')
+callout(s, 'R', Y2[0], 'brand', '4 · Kelayakan PoC', 'cara menguji kelayakan teknis, operasional, tata kelola, dan biaya, serta indikator keberhasilannya')
+callout(s, 'R', Y2[1], 'alert', '5 · Risiko', 'ketidakstabilan jaringan, akurasi sensor, kualitas data, dan perlindungan data')
 
-# 6 ---------------------------------------------------------------- AHP / WDM
-s = prs.slides.add_slide(BLANK); header(s, 6, 'Pemilihan solusi', 'LoRaWAN berbaterai memperoleh skor tertinggi')
-alts = [('A', 'LoRaWAN berbaterai + ChirpStack + ThingsBoard CE', 4.14, 'brand'), ('B', 'NB-IoT + platform Antares', 3.62, 'mute'), ('C', 'ESP32 Wi-Fi/4G + ThingsBoard CE', 2.28, 'line')]
-for i, (k, n, v, col) in enumerate(alts):
-    y = 2.2 + i * 1.2
-    text(s, 0.7, y, 8, 0.4, f'Alternatif {k} · {n}', 17, 'ink' if i == 0 else 'body', bold=i == 0)
-    box(s, 0.7, y + 0.45, 9.6, 0.45, 'track'); box(s, 0.7, y + 0.45, 9.6 * v / 5, 0.45, col)
-    text(s, 10.6, y + 0.25, 2, 0.8, f'{v:.2f}'.replace('.', ','), 34, 'brand' if i == 0 else 'mute', SERIF)
-text(s, 0.7, 5.95, 12, 0.6, 'Bobot kriteria dari AHP dengan consistency ratio 1,8% (di bawah ambang 10%), lalu dinilai dengan Weighted Decision Matrix skala 1–5. Node berbaterai cocok untuk TPS tanpa listrik dan tanpa biaya SIM per node.', 15, 'body')
+# 6 tujuan ----------------------------------------------------------------------------------------
+s = slide('Tujuan: PoC neraca massa yang tertelusur', 'Rancang, uji di pilot terbatas, lalu nilai sebelum diperluas')
+hero(s, 'miniatur_round.png', w=3.7, top=1.85)
+callout(s, 'L', Y3[0], 'leaf', 'Memetakan aliran', 'sampah hulu–hilir dan celah keterlacakan data')
+callout(s, 'L', Y3[1], 'blue', 'Mencatat terstruktur', 'berat sampah, keterisian TPS, dan ritasi armada')
+callout(s, 'L', Y3[2], 'ocher', 'Menyatukan data', 'sensor dan tonase jembatan timbang di dashboard neraca massa')
+callout(s, 'R', Y3[0], 'alert', 'Peringatan ambang', 'dapat dikonfigurasi, termasuk telemetri yang tidak masuk')
+callout(s, 'R', Y3[1], 'brand', 'Pilot terbatas', 'menguji keterlacakan bersama DLH dan UPT Pengelolaan TPA')
+callout(s, 'R', Y3[2], 'slate', 'Menilai kelayakan', 'teknis, operasional, tata kelola, dan biaya')
+
+# 7 AHP / WDM -------------------------------------------------------------------------------------
+s = slide('LoRaWAN berbaterai memperoleh skor tertinggi', 'Bobot kriteria dari AHP, penilaian dengan Weighted Decision Matrix skala 1–5')
+base, colw, gap = 5.6, 1.0, 0.35
+for i, (k, v, col) in enumerate([('A', 4.14, 'brand'), ('B', 3.62, 'blue'), ('C', 2.28, 'slate')]):
+    x = 6.667 - (3 * colw + 2 * gap) / 2 + i * (colw + gap)
+    h = v / 5 * 3.2
+    shape(s, MSO_SHAPE.RECTANGLE, x, base - h, colw, h, col)
+    text(s, x - 0.3, base - h - 0.65, colw + 0.6, 0.6, f'{v:.2f}'.replace('.', ','), 26, col if col != 'slate' else 'mute', SERIF, align=PP_ALIGN.CENTER)
+    text(s, x, base + 0.1, colw, 0.4, k, 18, 'ink', SERIF, bold=True, align=PP_ALIGN.CENTER)
+callout(s, 'L', Y3[0], 'brand', 'A · LoRaWAN berbaterai', 'ChirpStack dan ThingsBoard Community Edition')
+callout(s, 'L', Y3[1], 'blue', 'B · NB-IoT', 'platform terkelola Antares')
+callout(s, 'L', Y3[2], 'slate', 'C · ESP32 Wi-Fi/4G', 'ThingsBoard CE, perlu catu daya tetap')
+callout(s, 'R', Y3[0], 'leaf', 'CR 1,8%', 'matriks perbandingan berpasangan konsisten (di bawah 10%)')
+callout(s, 'R', Y3[1], 'ocher', 'Cocok untuk TPS', 'node berbaterai bisa dipasang di TPS tanpa listrik')
+callout(s, 'R', Y3[2], 'alert', 'Tanpa biaya SIM', 'jaringan privat, tidak ada langganan per node')
 source(s, 'Sumber: workbook K19, lembar 2.3 AHP dan WDM.')
 
-# 7 ---------------------------------------------------------------- arsitektur
-s = prs.slides.add_slide(BLANK); header(s, 7, 'Rancangan sistem', 'Arsitektur empat lapis')
-layers = [('Perangkat', ['Dragino LDDS75', 'level TPS, ultrasonik'], ['Dragino LCC01-LB', 'node timbang hulu'], ['Ponsel + label QR', 'ritasi petugas']),
-          ('Jaringan', ['Gateway LPS8N / DLOS8N', 'LoRaWAN AS923'], ['Seluler / Wi-Fi', 'aplikasi petugas'], None),
-          ('Platform', ['ChirpStack', 'network server, MQTT'], ['ThingsBoard CE', 'rule engine, alarm'], ['PostgreSQL', 'master, ritasi, tonase']),
-          ('Aplikasi', ['Dashboard DLH', 'neraca massa, ambang'], ['Aplikasi petugas', 'scan QR, mode offline'], ['API Satu Data', 'JSON agregat'])]
-for i, (lay, *nodes) in enumerate(layers):
-    y = 1.95 + i * 1.12
-    text(s, 0.7, y + 0.28, 1.9, 0.5, lay, 18, 'brand', SERIF)
-    for j, nd in enumerate(nodes):
-        if not nd: continue
-        x = 2.8 + j * 3.4
-        focal = (lay == 'Jaringan' and j == 0)
-        box(s, x, y, 3.1, 0.88, 'pale' if focal else 'white', 'brand' if focal else 'line', MSO_SHAPE.ROUNDED_RECTANGLE, .08)
-        text(s, x + 0.2, y + 0.1, 2.8, 0.4, nd[0], 15, 'ink', bold=True)
-        text(s, x + 0.2, y + 0.45, 2.8, 0.4, nd[1], 13, 'body')
-    if i < 3: arrow(s, 4.35, y + 0.9, 4.35, y + 1.1, 'mute', 1.5)
-text(s, 0.7, 6.45, 12, 0.4, 'Data mengalir dari perangkat ke aplikasi. Perintah ubah interval kirim mengalir balik dari ChirpStack ke node.', 14, 'body')
+# 8 arsitektur ------------------------------------------------------------------------------------
+s = slide('Arsitektur empat lapis', 'Data mengalir ke atas, perintah ubah interval mengalir balik ke node')
+hero(s, 'stack.png', h=4.9, top=1.6)
+callout(s, 'R', 1.95, 'brand', 'Aplikasi', 'dashboard DLH, aplikasi petugas (scan QR, offline), portal warga, API Satu Data')
+callout(s, 'L', 2.95, 'ocher', 'Platform', 'ChirpStack (network server, MQTT), ThingsBoard CE (rule engine, alarm), PostgreSQL')
+callout(s, 'R', 3.95, 'blue', 'Jaringan', 'gateway Dragino LPS8N / DLOS8N, LoRaWAN AS923; seluler untuk ponsel petugas')
+callout(s, 'L', 4.95, 'slate', 'Perangkat', 'Dragino LDDS75 (level TPS), LCC01-LB (timbang hulu), ponsel dan label QR')
 
-# 8 ---------------------------------------------------------------- alur kerja
-s = prs.slides.add_slide(BLANK); header(s, 8, 'Alur kerja sistem', 'Enam proses, setiap data tertelusur')
-procs = [('1.0', 'Akuisisi sensor', 'DevEUI divalidasi ke master (D1), telemetri disimpan (D2)'), ('2.0', 'Pencatatan rit', 'Scan QR TPS, geofence cadangan, mode offline (D3)'),
-         ('3.0', 'Tonase TPA', 'Jembatan timbang: CSV atau input manual, lalu API (D4)'), ('4.0', 'Neraca + rule engine', 'Ritasi dicocokkan dengan tonase, ambang bertingkat'),
-         ('5.0', 'Insentif warga', 'Setoran terpilah, poin per ID anonim (D5)'), ('6.0', 'Dashboard + sinkron', 'Agregat kota (D6), JSON ke Satu Data')]
-for i, (k, n, d) in enumerate(procs):
-    x, y = 0.7 + (i % 3) * 4.15, 2.05 + (i // 3) * 2.15
-    box(s, x, y, 3.85, 1.85, 'pale' if k == '4.0' else 'white', 'brand' if k == '4.0' else 'line', MSO_SHAPE.ROUNDED_RECTANGLE, .05)
-    text(s, x + 0.25, y + 0.2, 3.4, 0.4, f'Proses {k}', 13, 'brand', bold=True)
-    text(s, x + 0.25, y + 0.5, 3.4, 0.5, n, 20, 'ink', SERIF)
-    text(s, x + 0.25, y + 1.05, 3.4, 0.8, d, 14, 'body')
-source(s, 'Sumber: proposal Bab 5.2 dan DFD Level 1.')
+# 9 alur kerja ------------------------------------------------------------------------------------
+s = slide('Enam proses, setiap data tertelusur', 'Setiap catatan membawa stempel waktu, ID lokasi, dan ID perangkat atau petugas')
+hero(s, 'db.png', w=2.9, top=2.0)
+text(s, 5.0, 5.55, 3.33, 0.4, 'D1 master · D2 telemetri · D3 ritasi', 13, 'mute', align=PP_ALIGN.CENTER)
+text(s, 5.0, 5.85, 3.33, 0.4, 'D4 tonase · D5 poin · D6 agregat', 13, 'mute', align=PP_ALIGN.CENTER)
+callout(s, 'L', Y3[0], 'slate', '1.0 Akuisisi sensor', 'DevEUI divalidasi ke master, telemetri disimpan')
+callout(s, 'L', Y3[1], 'ocher', '2.0 Pencatatan rit', 'scan QR TPS, geofence cadangan, mode offline')
+callout(s, 'L', Y3[2], 'blue', '3.0 Tonase TPA', 'jembatan timbang lewat CSV atau input manual, lalu API')
+callout(s, 'R', Y3[0], 'brand', '4.0 Neraca + rule engine', 'ritasi dicocokkan dengan tonase, ambang bertingkat')
+callout(s, 'R', Y3[1], 'leaf', '5.0 Insentif warga', 'setoran terpilah, poin per ID anonim tanpa NIK')
+callout(s, 'R', Y3[2], 'alert', '6.0 Dashboard + sinkron', 'agregat kota dan JSON ke Satu Data Kota Malang')
 
-# 9 ---------------------------------------------------------------- ambang & indikator
-s = prs.slides.add_slide(BLANK); header(s, 9, 'Ambang dan indikator', 'Peringatan bertingkat, dikalibrasi saat pilot')
-th = [('TPS siap angkut', '≥ 80%', 'keterisian kontainer', 'alert'), ('TPA siaga', '405 t', '90% kapasitas rancang', 'warn'), ('TPA peringatan', '> 450 t', '100% kapasitas rancang', 'alert'),
-      ('TPA kritis', '> 495 t', '110% kapasitas rancang', 'alert'), ('Telemetri senyap', '> 24 jam', 'tanpa data masuk', 'ink')]
-for i, (n, v, d, col) in enumerate(th):
-    x = 0.7 + i * 2.48
-    box(s, x, 2.15, 2.25, 2.2, 'white', 'line', MSO_SHAPE.ROUNDED_RECTANGLE, .05)
-    text(s, x + 0.2, 2.3, 1.9, 0.4, n, 14, 'body', bold=True)
-    text(s, x + 0.2, 2.8, 1.9, 0.8, v, 26, col, SERIF)
-    text(s, x + 0.2, 3.65, 1.9, 0.6, d, 13, 'body')
-text(s, 0.7, 4.75, 5.5, 0.4, 'Porsi sampah ke TPA', 16, 'brand', bold=True)
-box(s, 0.7, 5.25, 7.5, 0.5, 'track'); box(s, 0.7, 5.25, 7.5 * .64, 0.5, 'alert')
-tline = s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(0.7 + 7.5 * .30), Inches(5.12), Inches(0.7 + 7.5 * .30), Inches(5.88)); tline.line.color.rgb = C['brand']; tline.line.width = Pt(2.5)
-text(s, 0.7 + 7.5 * .64 + 0.12, 5.28, 1.2, 0.4, '64%', 16, 'alert', bold=True)
-text(s, 0.7 + 7.5 * .30 - 0.6, 5.92, 1.2, 0.4, 'target 30%', 13, 'brand', align=PP_ALIGN.CENTER)
-text(s, 8.7, 4.75, 4.0, 1.6, 'Kelompok tidak menjanjikan penurunan tonase dalam besaran tertentu sebelum baseline dan evaluasi pilot tersedia.', 14, 'body')
-source(s, 'Sumber: proposal Bab 4–5; porsi 64% dari ANTARA Jatim (2026b).')
+# 10 ambang ---------------------------------------------------------------------------------------
+s = slide('Peringatan bertingkat', 'Ambang awal, dikalibrasi saat pilot dan disepakati dengan DLH')
+hero(s, 'gauge.png', w=4.4, top=1.95)
+text(s, 4.4, 4.75, 4.53, 0.6, 'Beban TPA terhadap 450 t', 16, 'ink', SERIF, bold=True, align=PP_ALIGN.CENTER)
+shape(s, MSO_SHAPE.RECTANGLE, 4.6, 5.45, 4.13, 0.3, 'track')
+shape(s, MSO_SHAPE.RECTANGLE, 4.6, 5.45, 4.13 * .64, 0.3, 'alert')
+shape(s, MSO_SHAPE.RECTANGLE, 4.6 + 4.13 * .30 - 0.02, 5.35, 0.04, 0.5, 'brand')
+text(s, 4.4, 5.9, 4.53, 0.4, 'porsi ke TPA 64%, target residu 30%', 13, 'body', align=PP_ALIGN.CENTER)
+callout(s, 'L', Y2[0], 'alert', 'TPS ≥ 80%', 'kontainer siap angkut, tombol Kirim truk muncul')
+callout(s, 'L', Y2[1], 'slate', 'Senyap > 24 jam', 'perangkat tidak mengirim data, termasuk baterai di bawah ambang')
+callout(s, 'R', Y3[0], 'ocher', '405 t · siaga', '90% kapasitas rancang')
+callout(s, 'R', Y3[1], 'alert', '> 450 t · peringatan', '100% kapasitas rancang')
+callout(s, 'R', Y3[2], 'alert', '> 495 t · kritis', '110% kapasitas rancang')
+source(s, 'Kelompok tidak menjanjikan penurunan tonase dalam besaran tertentu sebelum baseline dan evaluasi pilot tersedia.')
 
-# 10 --------------------------------------------------------------- prototipe: pusat kendali
-s = prs.slides.add_slide(BLANK); header(s, 10, 'Prototipe', 'Pusat Kendali dalam satu layar')
-picture(s, SHOTS / 'kendali.png', 0.7, 1.9, w=8.3)
-text(s, 9.35, 2.0, 3.3, 4.5, [[('Beban TPA', {'bold': True, 'color': 'ink'})], 'gauge dengan tanda 405, 450, 495 t', '',
-                               [('TPS siap angkut', {'bold': True, 'color': 'ink'})], 'tombol Kirim truk langsung dari peringatan', '',
-                               [('Peta 3D kota', {'bold': True, 'color': 'ink'})], 'sensor, truk di jalan nyata, zona TPA', '',
-                               [('Neraca massa', {'bold': True, 'color': 'ink'})], 'hulu, masuk TPA, belum terlacak'], 15, 'body', spacing=1.1)
-text(s, 0.7, 6.65, 8.3, 0.3, 'smart-waste-tracking-malang.vercel.app · data simulasi', 12, 'mute')
+# 11 prototipe: pusat kendali ---------------------------------------------------------------------
+s = slide('Prototipe: Pusat Kendali', 'smart-waste-tracking-malang.vercel.app · data simulasi')
+pic = hero(s, 'kendali.png', w=4.45, top=2.45)
+shape(s, MSO_SHAPE.RECTANGLE, 6.667 - 4.45 / 2 - 0.04, 2.41, 4.53, 4.45 * 9 / 16 + 0.08, None, 'line', 1)
+callout(s, 'L', Y2[0], 'alert', 'Beban TPA', 'gauge dengan tanda 405, 450, dan 495 t, terbaca dalam satu detik')
+callout(s, 'L', Y2[1], 'brand', 'Kirim truk', 'dari daftar tindakan langsung ke TPS yang penuh')
+callout(s, 'R', Y2[0], 'blue', 'Peta 3D kota', 'sensor, truk bergerak di jalan nyata, dan zona TPA')
+callout(s, 'R', Y2[1], 'ocher', 'Neraca massa', 'dikurangi di hulu, masuk TPA, dan belum terlacak')
 
-# 11 --------------------------------------------------------------- prototipe: lapangan
-s = prs.slides.add_slide(BLANK); header(s, 11, 'Prototipe', 'Setiap rit dicocokkan dengan timbangan')
-picture(s, SHOTS / 'miniatur.png', 0.7, 1.95, w=6.0)
-picture(s, SHOTS / 'rit.png', 6.95, 1.95, w=5.7)
-text(s, 0.7, 5.45, 6.0, 1.0, 'Klik TPS di peta: kamera terbang ke miniatur 3D. Tinggi timbunan mengikuti persen isi dari sensor.', 14, 'body')
-text(s, 6.95, 5.35, 5.7, 1.0, 'Rit & Timbangan: timbangan TPA otomatis ditautkan ke rit scan QR dari truk yang sama. Sisanya terhitung sebagai tonase tanpa ritasi.', 14, 'body')
+# 12 prototipe: lapangan --------------------------------------------------------------------------
+s = slide('Prototipe: dari TPS sampai timbangan', 'Klik TPS di peta, kamera terbang ke miniatur 3D bersensor')
+hero(s, 'miniatur_round.png', w=3.7, top=1.85)
+callout(s, 'L', Y2[0], 'blue', 'Miniatur TPS', 'tinggi timbunan di kontainer mengikuti persen isi dari sensor')
+callout(s, 'L', Y2[1], 'ocher', 'Aplikasi petugas', 'scan QR TPS, mode offline, sinkron saat sinyal kembali')
+callout(s, 'R', Y3[0], 'brand', 'Rit & timbangan', 'timbangan TPA ditautkan otomatis ke rit dari truk yang sama')
+callout(s, 'R', Y3[1], 'alert', 'Tanpa ritasi', 'tonase yang belum punya scan QR terhitung sebagai selisih')
+callout(s, 'R', Y3[2], 'leaf', 'Portal setoran', 'poin warga per ID anonim, tanpa NIK, batas 100 poin per hari')
 
-# 12 --------------------------------------------------------------- backend
-s = prs.slides.add_slide(BLANK); header(s, 12, 'Implementasi prototipe', 'Backend API dan basis data PostgreSQL')
-items = [('Penerima ChirpStack', 'validasi DevEUI, rentang sensor 0–7500 mm, buang fCnt ganda'), ('Ritasi dan timbangan', 'idempoten, sinkron antrean offline, penautan otomatis'),
-         ('Neraca dan ekspor', 'tren 30 hari, JSON Satu Data tanpa plat, ID truk, atau data warga'), ('Hak akses per peran', 'admin, operator TPA, pengelola, petugas, kader, warga, pimpinan')]
-for i, (n, d) in enumerate(items):
-    y = 2.0 + i * 1.0
-    text(s, 0.7, y, 4.2, 0.4, n, 18, 'ink', bold=True)
-    text(s, 4.9, y + 0.03, 7.8, 0.8, d, 16, 'body')
-box(s, 0.7, 6.0, 11.9, 0.02, 'line')
-text(s, 0.7, 6.15, 11.9, 0.45, [[('Stack: ', {'bold': True}), ('Vite + React + MapLibre, API Hono di Vercel, PostgreSQL Neon. 27 uji otomatis lulus. ', {}), ('Login masih token demo per peran.', {'color': 'alert'})]], 14, 'body')
-notes(s, 'Backend mengikuti penyimpanan data D1–D6 di proposal. Untuk PoC lapangan, ChirpStack dan ThingsBoard CE tetap menjadi platform sesuai rancangan; API ini menerima HTTP integration ChirpStack.')
+# 13 backend --------------------------------------------------------------------------------------
+s = slide('Backend API dan PostgreSQL', 'API Hono di Vercel, basis data Neon PostgreSQL, 27 uji otomatis lulus')
+hero(s, 'db.png', w=2.9, top=2.0)
+callout(s, 'L', Y2[0], 'slate', 'Penerima ChirpStack', 'validasi DevEUI, jarak 0–7500 mm, uplink ganda dibuang')
+callout(s, 'L', Y2[1], 'ocher', 'Ritasi dan timbangan', 'idempoten, antrean offline disinkron dalam satu batch')
+callout(s, 'R', Y2[0], 'brand', 'Neraca dan ekspor', 'tren 30 hari, JSON Satu Data tanpa plat, ID truk, atau data warga')
+callout(s, 'R', Y2[1], 'alert', 'Hak akses per peran', 'tujuh peran sesuai matriks pengguna. Login masih token demo')
 
-# 13 --------------------------------------------------------------- batasan & rencana
-s = prs.slides.add_slide(BLANK); bg(s, 'deep')
-text(s, 0.7, 0.5, 9, 0.3, 'Batasan dan rencana pilot', 14, 'leaf', bold=True)
-text(s, 0.7, 0.8, 11.9, 1.0, 'Pilot 8 bulan sebelum keputusan perluasan', 30, 'white', SERIF)
-phases = [('Bulan 1–3', 'Pengembangan', 'wawancara, survei RF minimal 10 titik, desain, RFQ, perangkat lunak'), ('Bulan 4–6', 'Implementasi', 'instalasi, kalibrasi, uji terbatas, operasi pilot 3 bulan'),
-          ('Bulan 7–8', 'Evaluasi', 'indikator, rekonsiliasi neraca, laporan, keputusan perluasan')]
-for i, (b, n, d) in enumerate(phases):
-    x = 0.7 + i * 4.1
-    box(s, x, 2.1, 3.8, 0.08, 'leaf' if i == 1 else 'brand')
-    text(s, x, 2.35, 3.8, 0.4, b, 14, 'leaf', bold=True)
-    text(s, x, 2.75, 3.8, 0.5, n, 22, 'white', SERIF)
-    text(s, x, 3.3, 3.6, 1.0, d, 15, 'pale')
-text(s, 0.7, 4.65, 5.8, 0.4, 'Sampel pilot (asumsi)', 15, 'leaf', bold=True)
-text(s, 0.7, 5.05, 5.8, 1.4, 'Sekitar 10 TPS bersensor lintas kecamatan, sebagian fasilitas hulu bertimbang, 1–2 gateway, dan satu jembatan timbang.', 15, 'pale')
-text(s, 7.0, 4.65, 5.6, 0.4, 'Belum dilakukan', 15, 'leaf', bold=True)
-text(s, 7.0, 5.05, 5.6, 1.6, 'Survei radio, konfirmasi data jembatan timbang, verifikasi pita AS923, penetapan server, dan persetujuan DLH. Rancangan ini konseptual dan akademik.', 15, 'pale')
-text(s, 0.7, 6.95, 11.9, 0.35, 'Terima kasih · smart-waste-tracking-malang.vercel.app', 14, 'leaf')
+# 14 rencana --------------------------------------------------------------------------------------
+s = slide('Pilot 8 bulan sebelum keputusan perluasan', 'Jadwal usulan, disesuaikan dengan kesepakatan DLH dan UPT TPA', dark=True)
+xs = [2.6, 6.667, 10.73]
+ln = s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(xs[0]), Inches(2.45), Inches(xs[2]), Inches(2.45)); ln.line.color.rgb = C['leaf']; ln.line.width = Pt(3)
+for x, col, b, n, d in zip(xs, ['ocher', 'leaf', 'blue'], ['Bulan 1–3', 'Bulan 4–6', 'Bulan 7–8'], ['Pengembangan', 'Implementasi', 'Evaluasi'],
+                           ['wawancara, survei RF minimal 10 titik, desain, pengadaan, perangkat lunak', 'instalasi, kalibrasi, uji terbatas, operasi pilot 3 bulan', 'indikator, rekonsiliasi neraca, laporan, keputusan perluasan']):
+    shape(s, MSO_SHAPE.OVAL, x - 0.2, 2.25, 0.4, 0.4, col)
+    text(s, x - 1.8, 2.85, 3.6, 0.4, b, 14, 'mint', align=PP_ALIGN.CENTER)
+    text(s, x - 1.8, 3.2, 3.6, 0.5, n, 22, 'white', SERIF, align=PP_ALIGN.CENTER)
+    text(s, x - 1.8, 3.75, 3.6, 1.0, d, 14, 'mint', align=PP_ALIGN.CENTER)
+callout(s, 'L', 5.0, 'leaf', 'Sampel pilot (asumsi)', 'sekitar 10 TPS bersensor, sebagian fasilitas hulu, 1–2 gateway, satu jembatan timbang', w=3.6, dark=True)
+callout(s, 'R', 5.0, 'alert', 'Belum dilakukan', 'survei radio, konfirmasi data jembatan timbang, verifikasi AS923, persetujuan DLH', w=3.6, dark=True)
+text(s, 4.9, 5.25, 3.53, 0.8, 'Terima kasih', 30, 'white', SERIF, align=PP_ALIGN.CENTER)
 
 out = HERE / 'smart-waste-tracking-k19.pptx'
-prs.save(out); print(out)
+prs.save(out); print(out, PAGE[0], 'slide')
