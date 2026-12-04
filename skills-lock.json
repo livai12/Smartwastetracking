@@ -56,6 +56,20 @@
       "source": "juliobsz/skills",
       "sourceType": "github"
     },
+    "bang-motion": {
+      "commit": "c1aa65e921c970d858705fcb4a53a8294d1a4131",
+      "computedHash": "c83f81593fa6a25c8949b2ab95d8ef5c31da61e60a6d238902e6d1c8c8a2b8f4",
+      "skillPath": "SKILL.md",
+      "source": "bangtutorial/bang-motion",
+      "sourceType": "github"
+    },
+    "brag": {
+      "commit": "06379432a9243c951dfcc051153be18d2d261044",
+      "computedHash": "031ed3d7176bd3808b031595bd2d5b46072375b54a23a78c02e5cdc137191c90",
+      "skillPath": "skills/brag/SKILL.md",
+      "source": "latent-spaces/brag",
+      "sourceType": "github"
+    },
     "diagram-design": {
       "commit": "8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6",
       "computedHash": "45fd5074301f4caaf500049f00da7e6e5fa7cdacda106e823ada264b7c44f3a5",
@@ -68,6 +82,13 @@
       "computedHash": "651bb0df693a04c67be6d13baa6c9420da86e32af1b70f451163259bf656ed5b",
       "skillPath": "jury/SKILL.md",
       "source": "juliobsz/skills",
+      "sourceType": "github"
+    },
+    "lemo-opuscar": {
+      "commit": "439b98af08b04400f8fd8a8dd19cd773c0c96532",
+      "computedHash": "5bacd1b5b158501bae3cd00d1492a9bd9437c45096c6a5d21235f3b767520835",
+      "skillPath": "plugin/skills/lemo-opuscar/SKILL.md",
+      "source": "lemomo-ai/lemo-opuscar",
       "sourceType": "github"
     }
   },

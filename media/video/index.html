@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Waste Tracking · video demo</title>
+<!-- Fraunces: serif editorial untuk judul (nada instansi, beda dari UI). IBM Plex: font UI aplikasi asli. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=block" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<style>
+  :root { --deep:#0b1f15; --brand:#12794a; --leaf:#6fd49a; --paper:#eef8f1; --ink:#12261b; --alert:#c2410c; --warn:#b7791f; --mute:#5b7466; }
+  * { box-sizing:border-box; margin:0; padding:0 }
+  html,body { width:100%; height:100%; background:#000; overflow:hidden }
+  #stage { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; transform-origin:0 0; font-family:'IBM Plex Sans',sans-serif; font-variant-numeric:tabular-nums; }
+  .layer { position:absolute; inset:0 }
+  #bgDark { background: radial-gradient(1400px 520px at 50% 108%, rgba(194,65,12,.38), transparent 70%), linear-gradient(180deg,#07150e 0%, #0b1f15 55%, #12301f 100%); }
+  #bgLight { opacity:0; background: radial-gradient(1200px 700px at 78% 0%, rgba(111,212,154,.34), transparent 70%), radial-gradient(900px 600px at 8% 100%, rgba(18,121,74,.10), transparent 70%), #eef8f1; }
+  #bgBrand { opacity:0; background: radial-gradient(1300px 800px at 50% 115%, rgba(111,212,154,.35), transparent 70%), linear-gradient(180deg,#0d5a37,#12794a); }
+  .contour { position:absolute; left:-300px; top:-200px; width:2520px; height:1480px }
+  #world { position:absolute; left:0; top:0; width:1px; height:1px; transform-origin:0 0; will-change:transform }
+  .w { position:absolute }
+  .serif { font-family:'Fraunces',serif; font-weight:500; letter-spacing:-.01em }
+  .mono { font-family:'IBM Plex Mono',monospace }
+  .card { background:#fff; border:1px solid #cfe3d6; border-radius:10px; box-shadow:0 18px 50px rgba(15,60,35,.16) }
+  .btn { display:inline-flex; align-items:center; height:56px; padding:0 26px; border-radius:6px; background:var(--brand); color:#fff; font-weight:600; font-size:30px }
+  .chip { display:inline-flex; align-items:center; gap:10px; height:46px; padding:0 18px; border-radius:6px; font-size:30px; font-weight:600 }
+  #hatch { position:absolute; opacity:0; background: repeating-linear-gradient(135deg, #e9e2cf 0 10px, #b39b6b 10px 20px); }
+  #tag { position:absolute; left:0; top:0; opacity:0; transform-origin:50% 100% }
+  #tag .in { display:flex; align-items:center; gap:12px; height:54px; padding:0 18px 0 14px; background:var(--ink); color:#fff; border-radius:6px; font-size:30px; font-weight:600; white-space:nowrap; box-shadow:0 10px 24px rgba(0,0,0,.25) }
+  #tag .dot { width:16px; height:16px; border-radius:50%; background:var(--leaf) }
+  .split span { display:inline-block; will-change:transform,filter,opacity }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bgDark" class="layer"><svg class="contour" id="ctDark" viewBox="0 0 2520 1480"></svg></div>
+  <div id="bgLight" class="layer"><svg class="contour" id="ctLight" viewBox="0 0 2520 1480"></svg></div>
+
+  <div id="world">
+    <!-- Jalur: tanda tangan gerak, menghubungkan semua babak -->
+    <svg class="w" style="left:0;top:0;overflow:visible" width="1" height="1">
+      <path id="trail" d="M960 940 V1420 M960 1980 V2100 H2300 V1700 H6100 V2300 H6900 M7700 2700 H8300 M9900 2700 H10300 V3700" fill="none" stroke="#6fd49a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+
+    <!-- B1-2: angka timbulan dan gauge beban TPA (latar gelap) -->
+    <div class="w split serif" id="big" style="left:0;top:250px;width:1920px;text-align:center;color:#fff;font-size:250px;line-height:1">0</div>
+    <div class="w" id="bigLab" style="left:0;top:530px;width:1920px;text-align:center;color:#cfe8d8;font-size:46px;font-weight:500">ton sampah per hari di Kota Malang</div>
+    <svg class="w" id="gauge" style="left:480px;top:260px;overflow:visible;opacity:0" width="960" height="560" viewBox="0 0 960 560">
+      <path id="gTrack" d="M100 480 A380 380 0 0 1 860 480" fill="none" stroke="#24493a" stroke-width="44" stroke-linecap="round"/>
+      <path id="gBand" d="M100 480 A380 380 0 0 1 860 480" fill="none" stroke="#c2410c" stroke-width="44" stroke-dasharray="0 2000"/>
+      <g id="gTicks"></g>
+      <g id="needle" style="transform-origin:480px 480px"><line x1="480" y1="480" x2="480" y2="140" stroke="#fff" stroke-width="10" stroke-linecap="round"/><circle cx="480" cy="480" r="24" fill="#fff"/></g>
+    </svg>
+    <div class="w split serif" id="gLine" style="left:0;top:820px;width:1920px;text-align:center;color:#fff;font-size:76px">TPA Supit Urang dirancang 450 ton</div>
+    <div class="w" id="gVal" style="left:0;top:560px;width:1920px;text-align:center;color:#fff;font-size:120px;opacity:0"><span class="serif" id="gNum">0</span><span style="font-size:48px;color:#cfe8d8"> t masuk</span></div>
+
+    <!-- B3: neraca massa -->
+    <div class="w" id="nr" style="left:260px;top:1580px;width:1400px">
+      <div class="split serif" id="nrLine" style="color:#fff;font-size:76px;margin-bottom:46px">Ke mana sisanya pergi?</div>
+      <div style="display:flex;height:120px;border-radius:6px;overflow:hidden" id="nrBar">
+        <div id="nrA" style="flex:200;background:#6fd49a;transform-origin:0 50%"></div>
+        <div id="nrB" style="flex:488.5;background:#c2410c;transform-origin:0 50%"></div>
+        <div id="nrC" style="flex:42.8;background:repeating-linear-gradient(135deg,#e9e2cf 0 10px,#b39b6b 10px 20px);transform-origin:0 50%"></div>
+      </div>
+      <div style="display:flex;margin-top:22px;color:#cfe8d8;font-size:34px" id="nrLab">
+        <div style="flex:200">dikurangi di hulu</div><div style="flex:488.5">masuk TPA</div><div style="flex:42.8;white-space:nowrap;text-align:right">belum terlacak</div>
+      </div>
+    </div>
+    <div class="w" id="title" style="left:0;top:1560px;width:1920px;text-align:center;color:var(--ink)">
+      <div class="split serif" id="tMain" style="font-size:150px;line-height:1.02">Smart Waste Tracking</div>
+      <div id="tSub" style="font-size:46px;color:#2b4a3a;margin-top:30px">mencatat setiap ton, dari TPS sampai TPA</div>
+    </div>
+
+    <!-- B4: TPS bersensor -->
+    <svg class="w" id="tps" style="left:2580px;top:1330px;overflow:visible" width="640" height="560" viewBox="0 0 640 560">
+      <polygon points="40,430 320,540 600,430 320,320" fill="#d6e4da"/>
+      <polygon points="110,250 110,430 320,512 320,332" fill="#2c5670"/>
+      <polygon points="320,332 320,512 530,430 530,250" fill="#3b6f8c"/>
+      <clipPath id="wasteClip"><polygon points="118,262 118,426 320,504 522,426 522,262 320,340"/></clipPath>
+      <g clip-path="url(#wasteClip)"><rect id="waste" x="100" y="430" width="440" height="200" fill="#c2410c"/></g>
+      <polygon points="110,250 320,332 530,250 320,168" fill="none" stroke="#4d86a6" stroke-width="8"/>
+      <line id="thr" x1="110" y1="282" x2="530" y2="282" stroke="#fff" stroke-width="4" stroke-dasharray="14 10" opacity=".9"/>
+      <rect x="548" y="40" width="14" height="400" fill="#33433a"/><rect x="300" y="40" width="262" height="12" fill="#33433a"/>
+      <rect x="292" y="34" width="56" height="40" rx="4" fill="#12261b"/><circle id="led" cx="320" cy="54" r="7" fill="#6fd49a"/>
+      <polygon id="beam" points="306,74 334,74 380,250 260,250" fill="#8fe3b4" opacity=".0"/>
+    </svg>
+    <div class="w" id="tpsLab" style="left:3260px;top:1450px;color:var(--ink)"><div style="font-size:40px;font-weight:600">TPS Sumbersari</div><div class="serif" style="font-size:130px;line-height:1;color:#c2410c"><span id="fillNum">40</span>%</div><div style="font-size:32px;color:#3d5a4a">ambang penuh 80%</div></div>
+    <div class="w split serif" id="sLine" style="left:2300px;top:1960px;width:1200px;text-align:center;color:var(--ink);font-size:80px">Sensor tahu lebih dulu</div>
+
+    <!-- B5: jalur data empat lapis -->
+    <div id="nodes"></div>
+    <div class="w" id="pkt" style="left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:#12794a;box-shadow:0 0 0 10px rgba(111,212,154,.45);opacity:0"></div>
+    <div class="w split serif" id="aLine" style="left:3460px;top:2020px;width:2200px;text-align:center;color:var(--ink);font-size:120px">Empat lapis, satu jalur data</div>
+
+    <!-- B6: AHP + WDM -->
+    <div class="w" id="ahp" style="left:5000px;top:2380px;width:1260px;color:var(--ink)">
+      <div class="split serif" id="ahpLine" style="font-size:72px;margin-bottom:40px">Dipilih dari tiga alternatif</div>
+      <div id="bars"></div>
+      <div style="font-size:32px;color:#3d5a4a;margin-top:26px">AHP + WDM, consistency ratio 1,8%</div>
+    </div>
+
+    <!-- B7: dashboard asli -->
+    <div class="w card" id="browser" style="left:6100px;top:2250px;width:1600px;height:948px;overflow:hidden;border-radius:12px">
+      <div style="height:48px;background:#e3efe7;display:flex;align-items:center;gap:10px;padding:0 18px">
+        <i style="width:14px;height:14px;border-radius:50%;background:#c9d8ce"></i><i style="width:14px;height:14px;border-radius:50%;background:#c9d8ce"></i><i style="width:14px;height:14px;border-radius:50%;background:#c9d8ce"></i>
+        <div class="mono" style="margin-left:18px;font-size:22px;color:#3d5a4a">smart-waste-tracking-malang.vercel.app</div>
+      </div>
+      <div style="position:relative;width:1600px;height:900px">
+        <img id="shotK" src="../shots/kendali.png" width="1600" height="900" style="position:absolute;inset:0" alt="">
+        <img id="shotM" src="../shots/miniatur.png" width="1600" height="900" style="position:absolute;inset:0;opacity:0" alt="">
+      </div>
+    </div>
+    <div class="w card" id="act" style="left:7130px;top:2560px;width:540px;padding:26px 28px;opacity:0">
+      <div style="font-size:30px;font-weight:600;color:var(--ink)">TPS Sumbersari hampir penuh</div>
+      <div style="font-size:26px;color:#3d5a4a;margin:6px 0 18px">Isi 88% (≥ 80%)</div>
+      <div class="btn" id="kirim" style="font-size:28px;height:54px">Kirim truk</div>
+    </div>
+    <div class="w" id="toast" style="left:6640px;top:3060px;opacity:0"><div class="chip" style="background:#12261b;color:#fff;height:60px;padding:0 26px">Truk angkut dikirim ke TPS Sumbersari</div></div>
+    <div class="w" id="mChip" style="white-space:nowrap;left:6600px;top:2820px;opacity:0"><div class="chip" style="background:#fff;color:var(--ink);height:64px;border:1px solid #cfe3d6;font-size:34px">TPS Sumbersari <b class="serif" id="mNum" style="font-size:44px;color:#c2410c;margin-left:6px">88%</b></div></div>
+    <svg class="w" id="cursor" style="left:0;top:0;overflow:visible;opacity:0" width="40" height="56" viewBox="0 0 40 56"><path d="M2 2 L2 44 L13 33 L21 52 L29 48 L21 30 L37 30 Z" fill="#12261b" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>
+    <div class="w" id="ripple" style="left:0;top:0;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:5px solid #6fd49a;opacity:0"></div>
+    <div class="w split serif" id="kLine" style="left:6100px;top:2080px;width:1600px;text-align:center;color:var(--ink);font-size:76px">Satu klik, truk berangkat</div>
+
+    <!-- B8: aplikasi petugas + rekonsiliasi -->
+    <div class="w" id="phone" style="left:8300px;top:2270px;width:430px;height:860px;border-radius:52px;background:#12261b;padding:18px;box-shadow:0 30px 70px rgba(15,60,35,.25)">
+      <div style="width:100%;height:100%;border-radius:38px;background:#f6fbf8;overflow:hidden;position:relative;padding:34px 26px">
+        <div style="font-size:30px;font-weight:600;color:var(--ink)">Catat rit</div>
+        <div id="net" class="chip" style="margin-top:14px;background:#fbefd9;color:#8a5a12;font-size:26px;height:42px">Mode offline</div>
+        <div style="position:relative;margin:34px auto 0;width:290px;height:290px;border-radius:12px;background:#fff;border:2px solid #cfe3d6;display:grid;place-items:center">
+          <svg width="210" height="210" viewBox="0 0 21 21" shape-rendering="crispEdges"><g fill="#12261b" id="qr"></g></svg>
+          <div id="scan" style="position:absolute;left:14px;right:14px;top:20px;height:5px;background:#12794a;box-shadow:0 0 14px #6fd49a"></div>
+        </div>
+        <div style="margin-top:28px;font-size:26px;color:#3d5a4a">TPS-56 · TPS Sumbersari</div>
+        <div style="font-size:26px;color:#3d5a4a">Truk DLH-07 · tujuan TPA</div>
+        <div id="pState" class="btn" style="margin-top:26px;width:100%;justify-content:center;font-size:26px;height:58px">Simpan rit</div>
+      </div>
+    </div>
+    <div class="w card" id="rec" style="left:8840px;top:2380px;width:1060px;padding:30px 34px;color:var(--ink)">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><div style="font-size:34px;font-weight:600">Rit &amp; jembatan timbang</div><div style="font-size:28px;color:#3d5a4a">tanpa ritasi <b class="serif" id="tr" style="font-size:44px;color:#c2410c">58,9</b> t</div></div>
+      <div id="rows" style="margin-top:20px"></div>
+    </div>
+    <div class="w split serif" id="rLine" style="left:8300px;top:2060px;width:1600px;text-align:center;color:var(--ink);font-size:76px">Setiap rit dicocokkan</div>
+
+    <!-- B9: warga -->
+    <div class="w card" id="warga" style="left:9620px;top:3420px;width:1360px;padding:44px 52px;color:var(--ink);display:flex;align-items:center;gap:60px">
+      <div><div style="font-size:30px;color:#3d5a4a">ID anonim</div><div class="mono" style="font-size:52px">WRG-K7M2-41</div><div style="font-size:30px;color:#3d5a4a;margin-top:10px">tanpa NIK</div></div>
+      <div style="margin-left:auto;text-align:right"><div style="font-size:30px;color:#3d5a4a">setoran 3,4 kg anorganik</div><div class="serif" style="font-size:110px;line-height:1;color:#12794a">+<span id="poin">0</span> poin</div></div>
+    </div>
+    <div class="w split serif" id="wLine" style="left:9500px;top:3180px;width:1600px;text-align:center;color:var(--ink);font-size:76px">Warga ikut tercatat</div>
+  </div>
+
+  <!-- lapisan layar (di luar rig kamera) -->
+  <div id="hatch"></div>
+  <div id="tag"><div class="in"><span class="dot"></span><span id="tagTxt">Muatan TPS Sumbersari</span></div></div>
+
+  <div id="bgBrand" class="layer">
+    <div style="position:absolute;left:0;top:250px;width:1920px;text-align:center;color:#fff" id="endA">
+      <div class="serif" style="font-size:180px;line-height:1"><span id="resA">64</span>% <span style="opacity:.55">→</span> 30%</div>
+      <div style="font-size:44px;color:#d7f3e2;margin-top:34px">porsi sampah ke TPA, dan target yang kini bisa diukur</div>
+    </div>
+    <div style="position:absolute;left:0;top:300px;width:1920px;text-align:center;color:#fff;opacity:0" id="endB">
+      <div class="split serif" id="endLine" style="font-size:170px;line-height:1">Setiap ton punya asal</div>
+      <div style="font-size:38px;color:#d7f3e2;margin-top:70px;line-height:1.5">Smart Waste Tracking · Kelompok 19 · Praktikum Smart City ITS<br><span class="mono" style="font-size:32px">smart-waste-tracking-malang.vercel.app</span></div>
+      <div style="font-size:30px;color:#a9dcbf;margin-top:60px">Prototipe dengan data simulasi · Musik: Sascha Ende, ende.app (CC BY 4.0)</div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- skala panggung ke jendela ---------- */
+const stage = document.getElementById('stage')
+const fit = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); stage.style.transform = `translate(${(innerWidth - 1920 * s) / 2}px,${(innerHeight - 1080 * s) / 2}px) scale(${s})` }
+addEventListener('resize', fit); fit()
+const $ = id => document.getElementById(id)
+const fmt = (v, d = 0) => v.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d })
+
+/* ---------- kontur topografi (deterministik) ---------- */
+function contours(svg, color, op) {
+  let html = ''
+  for (let k = 0; k < 22; k++) {
+    let d = ''
+    for (let x = 0; x <= 2520; x += 30) {
+      const y = 60 + k * 66 + Math.sin(x / 310 + k * .7) * 38 + Math.sin(x / 120 + k * 1.9) * 12 + Math.cos(x / 700 - k * .4) * 54
+      d += (x ? 'L' : 'M') + x + ' ' + y.toFixed(1)
+    }
+    html += `<path d="${d}" fill="none" stroke="${color}" stroke-width="${k % 5 === 0 ? 2.4 : 1.3}" opacity="${k % 5 === 0 ? op * 1.6 : op}"/>`
+  }
+  svg.innerHTML = html
+}
+contours($('ctDark'), '#3c7a58', .32); contours($('ctLight'), '#12794a', .13)
+
+/* ---------- gauge ---------- */
+const GA = t => Math.PI * (1 - t / 600)
+const gp = t => [480 + Math.cos(GA(t)) * 380, 480 - Math.sin(GA(t)) * 380]
+;[[405, '405'], [450, '450'], [495, '495']].forEach(([v, l]) => {
+  const [x, y] = gp(v), [x2, y2] = [480 + Math.cos(GA(v)) * 440, 480 - Math.sin(GA(v)) * 440], [xl, yl] = [480 + Math.cos(GA(v)) * 492, 480 - Math.sin(GA(v)) * 492]
+  $('gTicks').innerHTML += `<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="5"/><text x="${xl}" y="${yl + 12}" fill="#cfe8d8" font-size="34" font-family="IBM Plex Sans" text-anchor="middle">${l}</text>`
+})
+const arcLen = Math.PI * 380
+const bandFrom = 475 / 600 * arcLen, bandTo = 520 / 600 * arcLen
+
+/* ---------- node arsitektur ---------- */
+const NODES = [
+  { x: 2900, lay: 'Perangkat', n: 'Dragino LDDS75', s: 'sensor level, LoRaWAN', skip: true },
+  { x: 3900, lay: 'Jaringan', n: 'Gateway LPS8N', s: 'LoRaWAN AS923' },
+  { x: 4650, lay: 'Platform', n: 'ChirpStack', s: 'network server' },
+  { x: 5400, lay: 'Platform', n: 'ThingsBoard CE', s: 'PostgreSQL, rule engine' },
+  { x: 6150, lay: 'Aplikasi', n: 'Dashboard DLH', s: 'API Satu Data' },
+]
+NODES.forEach((d, i) => {
+  if (d.skip) return
+  $('nodes').innerHTML += `<div class="w card node" id="nd${i}" style="left:${d.x - 250}px;top:1560px;width:500px;padding:26px 30px;opacity:0;color:#12261b">
+    <div style="font-size:36px;color:#12794a;font-weight:600">${d.lay}</div><div style="font-size:52px;font-weight:600;margin-top:4px">${d.n}</div><div style="font-size:36px;color:#3d5a4a">${d.s}</div></div>`
+})
+/* ---------- bar AHP ---------- */
+;[['LoRaWAN + ChirpStack + ThingsBoard CE', 4.14, '#12794a'], ['NB-IoT + Antares', 3.62, '#8fb8a0'], ['ESP32 Wi-Fi/4G + ThingsBoard CE', 2.28, '#b9cdbf']].forEach(([n, v, c], i) => {
+  $('bars').innerHTML += `<div style="display:flex;align-items:center;gap:26px;margin:18px 0"><div style="width:250px;height:70px;position:relative;flex:none;display:none"></div>
+    <div style="flex:1"><div style="font-size:32px;margin-bottom:8px;${i ? 'color:#3d5a4a' : 'font-weight:600'}">${n}</div><div style="height:46px;background:#e2eee6;border-radius:4px;overflow:hidden"><div class="bar" data-v="${v}" style="height:100%;width:${v / 5 * 100}%;background:${c};transform:scaleX(0);transform-origin:0 50%"></div></div></div>
+    <div class="serif bv" data-v="${v}" style="width:170px;text-align:right;font-size:64px;${i ? 'color:#5b7466' : 'color:#12794a'}">0</div></div>`
+})
+/* ---------- baris rekonsiliasi ---------- */
+const ROWS = [['08:41', 'DLH-12', '6,42', 'TPS Dinoyo', 1], ['08:55', 'DLH-07', '6,10', '', 0], ['09:02', 'DLH-31', '5,87', 'TPS Bandulan', 1]]
+ROWS.forEach(([t, tr, w, o, ok], i) => {
+  $('rows').innerHTML += `<div style="display:grid;grid-template-columns:110px 150px 150px 1fr 230px;align-items:center;height:96px;border-top:1px solid #e2eee6;font-size:30px">
+    <span class="mono" style="font-size:26px;color:#3d5a4a">${t}</span><b>${tr}</b><span>${w} t</span><span id="o${i}">${o || '<span style="color:#9aaba1">belum diketahui</span>'}</span>
+    <span id="st${i}" class="chip" style="justify-self:end;font-size:26px;height:44px;${ok ? 'background:#ddf3e5;color:#0f6b3f' : 'background:#fde4d6;color:#a8370b'}">${ok ? 'Cocok' : 'Tanpa ritasi'}</span></div>`
+})
+/* QR deterministik */
+{ let q = ''; let s = 7; for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) { s = (s * 16807) % 2147483647; const f = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13); const fin = f && ((x % 20 === 0 || x % 20 === 6 || x === 14 || y === 0 || y === 6 || y === 14 || y === 20) || ((x % 7 >= 2 && x % 7 <= 4) && (y % 7 >= 2 && y % 7 <= 4))); if (f ? fin : s % 2) q += `<rect x="${x}" y="${y}" width="1" height="1"/>` } $('qr').innerHTML = q }
+
+/* ---------- teks per kata: naik dari buram (deterministik lewat timeline) ---------- */
+function split(el) { el.innerHTML = el.textContent.split(' ').map(w => `<span>${w}</span>`).join(' '); return el.querySelectorAll('span') }
+const words = {}
+document.querySelectorAll('.split').forEach(el => { if (el.id !== 'big') words[el.id] = split(el) })
+const sayIn = (tl, id, at) => { const w = words[id]; tl.fromTo(w, { y: 50, opacity: 0, filter: 'blur(12px)' }, { y: 0, opacity: 1, filter: 'blur(0px)', duration: .9, ease: 'power4.out', stagger: .12 }, at) }
+const sayOut = (tl, id, at) => tl.to(words[id], { y: -30, opacity: 0, filter: 'blur(8px)', duration: .4, ease: 'power2.in', stagger: .03 }, at)
+
+/* ---------- kamera ---------- */
+const cam = { x: 960, y: 540, s: 1 }
+const world = $('world')
+const trail = $('trail'), TL_LEN = trail.getTotalLength()
+trail.style.strokeDasharray = TL_LEN; trail.style.strokeDashoffset = TL_LEN
+const draw = { p: 0 }
+const tag = { x: 0, y: 0, o: 0, wx: null, wy: null }
+
+const tl = gsap.timeline({ paused: true, defaults: { ease: 'power2.inOut' } })
+const DURATION = 80
+function render() {
+  const t = tl.time()
+  const br = 1 + Math.sin(t * .55) * .006   // kamera bernapas
+  const s = cam.s * br
+  world.style.transform = `translate(${960 - cam.x * s}px,${540 - cam.y * s}px) scale(${s})`
+  const par = `translate(${-cam.x * .04 + Math.sin(t * .2) * 30}px,${-cam.y * .03 + Math.cos(t * .17) * 18}px)`
+  $('ctDark').style.transform = par; $('ctLight').style.transform = par
+  trail.style.strokeDashoffset = TL_LEN * (1 - draw.p)
+  if (tag.wx !== null) { tag.x = 960 + (tag.wx - cam.x) * s; tag.y = 540 + (tag.wy - cam.y) * s }
+  $('tag').style.transform = `translate(${tag.x}px,${tag.y}px) translate(-50%,-100%)`
+  $('tag').style.opacity = tag.o
+}
+tl.eventCallback('onUpdate', render)
+const camTo = (at, x, y, s, d = 1.6, ease = 'power2.inOut') => tl.to(cam, { x, y, s, duration: d, ease }, at)
+const drawTo = (at, p, d) => tl.to(draw, { p, duration: d, ease: 'none' }, at)
+const count = (at, el, from, to, d, dec = 0, suf = '') => { const o = { v: from }; tl.to(o, { v: to, duration: d, ease: 'power2.out', onUpdate: () => { el.textContent = fmt(o.v, dec) + suf } }, at) }
+
+/* =============== B1: 731,29 =============== */
+tl.fromTo('#big', { opacity: 0, filter: 'blur(20px)', scale: .9 }, { opacity: 1, filter: 'blur(0px)', scale: 1, duration: 1.2, ease: 'power4.out' }, .2)
+count(.3, $('big'), 0, 731.29, 2.4, 2)
+tl.fromTo('#bigLab', { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: .9, ease: 'power4.out' }, 1.6)
+camTo(0, 960, 540, 1.04, 4.5, 'sine.inOut')
+/* B2: gauge */
+tl.to('#big', { y: -120, scale: .42, opacity: .0, duration: .8, ease: 'power2.in' }, 4.4)
+tl.to('#bigLab', { opacity: 0, y: -20, duration: .4, ease: 'power2.in' }, 4.4)
+tl.fromTo('#gauge', { opacity: 0, scale: .92, transformOrigin: '50% 85%' }, { opacity: 1, scale: 1, duration: 1, ease: 'power4.out' }, 4.8)
+tl.set('#needle', { rotation: -90 }, 0)
+tl.to('#needle', { rotation: 450 / 600 * 180 - 90, duration: 1.4, ease: 'power3.out' }, 5.3)
+sayIn(tl, 'gLine', 5.6)
+tl.to('#gVal', { opacity: 1, duration: .6 }, 7.2)
+const gv = { v: 450 }; tl.to(gv, { v: 520, duration: 1.8, ease: 'power2.out', onUpdate: () => { $('gNum').textContent = gv.v < 475 ? fmt(gv.v) : '475–' + fmt(Math.max(475, gv.v)) } }, 7.3)
+tl.to('#needle', { rotation: 520 / 600 * 180 - 90, duration: 1.8, ease: 'power2.out' }, 7.3)
+const band = { a: 0 }; tl.to(band, { a: 1, duration: 1.8, onUpdate: () => { const e = bandFrom + (bandTo - bandFrom) * band.a; $('gBand').setAttribute('stroke-dasharray', `0 ${bandFrom} ${e - bandFrom} 9999`) } }, 7.3)
+camTo(7.3, 960, 560, 1.12, 3.4, 'sine.inOut')
+sayOut(tl, 'gLine', 10.6)
+tl.to(['#gauge', '#gVal'], { opacity: 0, y: -40, duration: .5, ease: 'power2.in' }, 10.8)
+
+/* =============== B3: neraca =============== */
+drawTo(10.9, .05, 1.4)
+camTo(11, 960, 1760, 1, 1.8)
+sayIn(tl, 'nrLine', 12.2)
+tl.from(['#nrA', '#nrB', '#nrC'], { scaleX: 0, duration: .9, ease: 'power3.out', stagger: .35 }, 12.6)
+tl.from('#nrLab', { opacity: 0, y: 20, duration: .6 }, 13.6)
+// pemicu: segmen "belum terlacak" melebar menutup lensa, latar berganti terang di baliknya
+tl.add(() => {}, 15.6)
+tl.call(() => {
+  const r = $('nrC').getBoundingClientRect(), st = stage.getBoundingClientRect(), k = st.width / 1920
+  Object.assign($('hatch').style, { left: (r.left - st.left) / k + 'px', top: (r.top - st.top) / k + 'px', width: r.width / k + 'px', height: r.height / k + 'px' })
+}, null, 15.55)
+tl.set('#hatch', { opacity: 1 }, 15.6)
+tl.to('#hatch', { left: -40, top: -40, width: 2000, height: 1160, duration: .85, ease: 'power3.in' }, 15.6)
+tl.set('#bgLight', { opacity: 1 }, 16.45); tl.set('#bgDark', { opacity: 0 }, 16.45); tl.set('#nr', { opacity: 0 }, 16.45)
+tl.to('#hatch', { opacity: 0, duration: .55, ease: 'power2.out' }, 16.5)
+sayIn(tl, 'tMain', 16.6)
+tl.fromTo('#tSub', { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: .9, ease: 'power4.out' }, 17.6)
+camTo(16.5, 960, 1740, 1.06, 4, 'sine.inOut')
+sayOut(tl, 'tMain', 20.6); tl.to('#tSub', { opacity: 0, duration: .4, ease: 'power2.in' }, 20.6)
+
+/* =============== B4: TPS bersensor =============== */
+drawTo(20.8, .2, 1.6)
+camTo(20.9, 2980, 1650, 1, 1.9)
+tl.from('#tps', { y: 80, opacity: 0, duration: 1.1, ease: 'power4.out' }, 21.4)
+tl.from('#tpsLab', { x: 60, opacity: 0, duration: .9, ease: 'power4.out' }, 21.9)
+const fill = { v: 40 }
+tl.to(fill, { v: 88, duration: 3.2, ease: 'power1.inOut', onUpdate: () => {
+  $('fillNum').textContent = Math.round(fill.v)
+  $('waste').setAttribute('y', 430 - (fill.v / 100) * 190)
+  $('waste').setAttribute('fill', fill.v >= 80 ? '#c2410c' : fill.v >= 60 ? '#b7791f' : '#2fae6e')
+  $('fillNum').parentElement.style.color = fill.v >= 80 ? '#c2410c' : fill.v >= 60 ? '#b7791f' : '#178a52'
+} }, 22.2)
+for (let i = 0; i < 5; i++) tl.fromTo('#beam', { opacity: .55 }, { opacity: 0, duration: .7, ease: 'power2.out' }, 22.4 + i * .8)
+sayIn(tl, 'sLine', 23.4)
+camTo(22.2, 3020, 1700, 1.18, 4.6, 'sine.inOut')
+// muatan pahlawan muncul di kontainer
+tl.call(() => { tag.wx = 2900; tag.wy = 1640 }, null, 25.3)
+tl.to(tag, { o: 1, duration: .5 }, 25.4)
+sayOut(tl, 'sLine', 26.6)
+
+/* =============== B5: jalur data empat lapis =============== */
+tl.call(() => { tag.wx = 2900; tag.wy = 1640 }, null, 26.7)
+const pk = { x: 2900, y: 1384 }
+const placePkt = () => { $('pkt').style.left = pk.x + 'px'; $('pkt').style.top = pk.y + 'px' }
+tl.set('#pkt', { opacity: 1 }, 26.9)
+tl.to(pk, { y: 1700, duration: .5, ease: 'power2.in', onUpdate: placePkt }, 26.9)
+tl.to(tag, { o: 0, duration: .3 }, 26.9)
+camTo(27, 3700, 1700, .78, 1.6)
+drawTo(27.2, .62, 6.0)
+;[1, 2, 3, 4].forEach((i, k) => {
+  const at = 27.4 + k * 1.45
+  tl.to(pk, { x: NODES[i].x, duration: 1.2, ease: 'power1.inOut', onUpdate: placePkt }, at)
+  tl.fromTo('#nd' + i, { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: .8, ease: 'power4.out' }, at + .9)
+  tl.fromTo('#pkt', { boxShadow: '0 0 0 30px rgba(111,212,154,.0)' }, { boxShadow: '0 0 0 10px rgba(111,212,154,.45)', duration: .5 }, at + 1.2)
+})
+camTo(28.6, 4500, 1720, .78, 2.6, 'sine.inOut')
+camTo(31.4, 4560, 1780, .58, 2.2, 'power2.inOut')
+sayIn(tl, 'aLine', 33.3)
+sayOut(tl, 'aLine', 36.2)
+tl.to('#pkt', { opacity: 0, duration: .3 }, 36.2)
+
+/* =============== B6: AHP =============== */
+camTo(36.3, 5630, 2700, 1, 1.8)
+sayIn(tl, 'ahpLine', 37.4)
+tl.to('.bar', { scaleX: 1, duration: 1.1, ease: 'power3.out', stagger: .3 }, 38)
+document.querySelectorAll('.bv').forEach((el, i) => count(38 + i * .3, el, 0, +el.dataset.v, 1.1, 2))
+camTo(38, 5600, 2700, 1.08, 4, 'sine.inOut')
+sayOut(tl, 'ahpLine', 41.6)
+
+/* =============== B7: dashboard asli, kirim truk, menyelam ke miniatur =============== */
+drawTo(41.6, .74, 1.6)
+camTo(41.7, 6900, 2650, .98, 1.9)
+sayIn(tl, 'kLine', 42.6)
+tl.fromTo('#act', { opacity: 0, x: 60 }, { opacity: 1, x: 0, duration: .8, ease: 'power4.out' }, 43.4)
+tl.set('#cursor', { opacity: 1, x: 6700, y: 3000 }, 43.8)
+tl.to('#cursor', { x: 7230, y: 2700, duration: 1.4, ease: 'power2.inOut' }, 43.9)
+camTo(44.2, 7230, 2700, 1.7, 1.2)
+sayOut(tl, 'kLine', 44.2)
+tl.to('#kirim', { scale: .94, duration: .12, yoyo: true, repeat: 1 }, 45.5)
+tl.set('#ripple', { x: 7240, y: 2712 }, 45.5)
+tl.fromTo('#ripple', { opacity: 1, scale: .2 }, { opacity: 0, scale: 1.4, duration: .7, ease: 'power2.out' }, 45.5)
+tl.call(() => { $('kirim').textContent = 'Truk angkut berjalan'; $('kirim').style.background = '#e2eee6'; $('kirim').style.color = '#12261b' }, null, 45.75)
+tl.add(() => {}, 45.76)
+tl.call(() => { $('kirim').textContent = 'Kirim truk'; $('kirim').style.background = ''; $('kirim').style.color = '' }, null, 45.74)
+camTo(46, 6900, 2700, 1, 1.1)
+tl.fromTo('#toast', { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: .6, ease: 'power4.out' }, 46.2)
+tl.to(['#toast', '#act', '#cursor'], { opacity: 0, duration: .4, ease: 'power2.in' }, 48)
+// momen istimewa: menyelam dari peta kota ke miniatur TPS
+camTo(48.2, 6790, 2930, 2.05, 2.2, 'power3.inOut')
+tl.to('#shotM', { opacity: 1, duration: 1.2, ease: 'power1.inOut' }, 49)
+tl.fromTo('#mChip', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: .6 }, 50.6)
+const mf = { v: 88 }; tl.to(mf, { v: 6, duration: 1.6, ease: 'power2.inOut', onUpdate: () => { $('mNum').textContent = Math.round(mf.v) + '%'; $('mNum').style.color = mf.v >= 80 ? '#c2410c' : mf.v >= 60 ? '#b7791f' : '#178a52' } }, 51.6)
+camTo(50.4, 6800, 2900, 2.2, 3, 'sine.inOut')
+
+/* =============== B8: petugas + rekonsiliasi =============== */
+drawTo(53.6, .86, 1.8)
+camTo(53.6, 9100, 2700, .96, 2)
+sayIn(tl, 'rLine', 54.8)
+tl.fromTo('#scan', { y: 0 }, { y: 250, duration: 1, repeat: 2, yoyo: true, ease: 'sine.inOut' }, 55)
+tl.call(() => { $('pState').textContent = 'Tersimpan di antrean (1)'; $('pState').style.background = '#8a5a12' }, null, 57.6)
+tl.call(() => { $('pState').textContent = 'Simpan rit'; $('pState').style.background = '' }, null, 57.59)
+tl.call(() => { $('net').textContent = 'Online'; $('net').style.background = '#ddf3e5'; $('net').style.color = '#0f6b3f'; $('pState').textContent = 'Tersinkron'; $('pState').style.background = '#12794a' }, null, 59.2)
+tl.call(() => { $('net').textContent = 'Mode offline'; $('net').style.background = '#fbefd9'; $('net').style.color = '#8a5a12'; $('pState').textContent = 'Tersimpan di antrean (1)'; $('pState').style.background = '#8a5a12' }, null, 59.19)
+camTo(55.5, 8520, 2700, 1.25, 1.6)
+camTo(59.4, 9370, 2620, 1.12, 1.6)
+sayOut(tl, 'rLine', 56.6)
+tl.call(() => { tag.wx = 8520; tag.wy = 2262; $('tagTxt').textContent = 'Rit DLH-07 · TPS Sumbersari' }, null, 57.6)
+tl.to(tag, { o: 1, duration: .4 }, 57.7)
+tl.to(tag, { wx: 9100, wy: 2622, duration: 1.4, ease: 'power2.inOut' }, 59.6)
+tl.call(() => { $('o1').textContent = 'TPS Sumbersari'; $('st1').textContent = 'Cocok'; $('st1').style.background = '#ddf3e5'; $('st1').style.color = '#0f6b3f' }, null, 61)
+tl.call(() => { $('o1').innerHTML = '<span style="color:#9aaba1">belum diketahui</span>'; $('st1').textContent = 'Tanpa ritasi'; $('st1').style.background = '#fde4d6'; $('st1').style.color = '#a8370b' }, null, 60.99)
+tl.to(tag, { o: 0, duration: .3 }, 61)
+tl.fromTo('#st1', { scale: 1.25 }, { scale: 1, duration: .5, ease: 'back.out(3)' }, 61)
+const trv = { v: 58.9 }; tl.to(trv, { v: 52.8, duration: 1.2, ease: 'power2.out', onUpdate: () => { $('tr').textContent = fmt(trv.v, 1) } }, 61.1)
+camTo(61.2, 9370, 2650, 1.2, 3, 'sine.inOut')
+
+/* =============== B9: warga =============== */
+drawTo(64.4, 1, 1.6)
+camTo(64.4, 10300, 3560, 1, 1.9)
+sayIn(tl, 'wLine', 65.4)
+tl.from('#warga', { y: 60, opacity: 0, duration: 1, ease: 'power4.out' }, 65.6)
+count(66.6, $('poin'), 0, 34, 1.2)
+camTo(66.4, 10300, 3600, 1.08, 3.6, 'sine.inOut')
+sayOut(tl, 'wLine', 69.6)
+
+/* =============== B10: penutup =============== */
+// pemicu: lingkaran hijau tumbuh dari titik ujung jalur
+tl.set('#bgBrand', { opacity: 1, clipPath: 'circle(0px at 960px 1000px)' }, 69.8)
+tl.to('#bgBrand', { clipPath: 'circle(2300px at 960px 1000px)', duration: 1.1, ease: 'power3.in' }, 69.8)
+tl.from('#endA', { y: 50, opacity: 0, filter: 'blur(12px)', duration: 1, ease: 'power4.out' }, 70.9)
+const ra = { v: 64 }; tl.to(ra, { v: 64, duration: .1 }, 71)
+tl.to('#endA', { y: -40, opacity: 0, duration: .5, ease: 'power2.in' }, 74.3)
+tl.to('#endB', { opacity: 1, duration: .01 }, 74.8)
+sayIn(tl, 'endLine', 74.8)
+tl.from('#endB > div:not(#endLine)', { opacity: 0, y: 24, duration: .9, ease: 'power4.out', stagger: .4 }, 76)
+tl.to({}, { duration: .01 }, DURATION - .01)
+
+/* ---------- kontrak export (bang-motion) ---------- */
+window.OPENER = { tl, DURATION, ready: false, seek: t => { tl.time(t, false); render() } }
+document.fonts.ready.then(() => Promise.all([...document.images].map(i => i.decode().catch(() => {})))).then(() => {
+  tl.time(0); render(); window.OPENER.ready = true
+  const q = new URLSearchParams(location.search)
+  if (q.has('t')) window.OPENER.seek(+q.get('t'))
+  else if (!q.has('clean')) { tl.play(0); tl.eventCallback('onComplete', () => tl.play(0)) }
+  addEventListener('keydown', e => { if (e.key === 'r' || e.key === 'R') tl.play(0); if (e.code === 'Space') tl.paused(!tl.paused()) })
+})
+</script>
+</body>
+</html>
